@@ -1,4 +1,5 @@
 import express from "express";
+import cors from "cors";
 import { createServer as createViteServer } from "vite";
 import { WebSocketServer, WebSocket } from "ws";
 import http from "http";
@@ -241,8 +242,9 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
+  app.use(cors());
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server });
 
@@ -253,10 +255,12 @@ async function startServer() {
   }
   
   // Fetch today's matches from Goal7
+  console.log("Initial fetch from Goal7...");
   const today = new Date();
   const dateStr = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
   const todayLeagues = await fetchGoal7Matches('https://goal7.co/%E0%B9%82%E0%B8%84%E0%B9%8A%E0%B8%94%E0%B8%95%E0%B8%B2%E0%B8%A3%E0%B8%B2%E0%B8%87%E0%B8%9A%E0%B8%AD%E0%B8%A5%E0%B8%A7%E0%B8%B1%E0%B8%99%E0%B8%99%E0%B8%B5%E0%B9%89/', dateStr);
   if (todayLeagues && todayLeagues.length > 0) {
+    console.log(`Fetched ${todayLeagues.length} leagues for today.`);
     apiLeagues = [...apiLeagues, ...todayLeagues];
   }
 
@@ -266,6 +270,7 @@ async function startServer() {
   const tomorrowDateStr = `${tomorrow.getFullYear()}${String(tomorrow.getMonth() + 1).padStart(2, '0')}${String(tomorrow.getDate()).padStart(2, '0')}`;
   const tomorrowLeagues = await fetchGoal7Matches('https://goal7.co/%E0%B9%82%E0%B8%84%E0%B9%8A%E0%B8%94%E0%B8%95%E0%B8%B2%E0%B8%A3%E0%B8%B2%E0%B8%87%E0%B8%9A%E0%B8%AD%E0%B8%A5%E0%B8%9E%E0%B8%A3%E0%B8%B8%E0%B9%88%E0%B8%87%E0%B8%99%E0%B8%B5%E0%B9%89/', tomorrowDateStr);
   if (tomorrowLeagues && tomorrowLeagues.length > 0) {
+    console.log(`Fetched ${tomorrowLeagues.length} leagues for tomorrow.`);
     apiLeagues = [...apiLeagues, ...tomorrowLeagues];
   }
 
@@ -375,6 +380,13 @@ async function startServer() {
     res.json({ status: "ok" });
   });
 
+  app.get("/api/initial-state", (req, res) => {
+    res.json({
+      liveMatches,
+      apiLeagues
+    });
+  });
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
@@ -387,7 +399,8 @@ async function startServer() {
   }
 
   server.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+    console.log(`Server running on port ${PORT}`);
+    console.log(`NODE_ENV: ${process.env.NODE_ENV}`);
   });
 }
 

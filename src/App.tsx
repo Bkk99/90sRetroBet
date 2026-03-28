@@ -250,7 +250,31 @@ export default function App() {
 
     // WebSocket Connection
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}`;
+    // Use environment variable if provided (for separate frontend/backend hosting), otherwise use current host
+    const backendUrl = (import.meta as any).env.VITE_BACKEND_URL;
+    const wsUrl = backendUrl 
+      ? backendUrl.replace(/^http/, 'ws') 
+      : `${protocol}//${window.location.host}`;
+    
+    const apiUrl = backendUrl || '';
+
+    // Initial fetch
+    fetch(`${apiUrl}/api/initial-state`)
+      .then(res => res.json())
+      .then(data => {
+        if (data.liveMatches) {
+          // Handle live matches if needed (they are currently in leagues)
+        }
+        if (data.apiLeagues) {
+          setLeagues(prevLeagues => {
+            const updatedIds = data.apiLeagues.map((l: any) => l.id);
+            const filtered = prevLeagues.filter(l => !updatedIds.includes(l.id));
+            return [...data.apiLeagues, ...filtered];
+          });
+        }
+      })
+      .catch(err => console.error("Initial fetch error:", err));
+
     const ws = new WebSocket(wsUrl);
 
     ws.onmessage = (event) => {
