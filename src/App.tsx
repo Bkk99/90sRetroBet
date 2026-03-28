@@ -515,9 +515,11 @@ export default function App() {
                                   <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse shadow-[0_0_5px_rgba(239,68,68,0.8)]"></div>
                                   <span className="text-red-500 font-bold text-xs">LIVE</span>
                                 </div>
-                                <span className="text-red-400 text-sm font-bold ml-3.5 italic">
-                                  {match.minute !== undefined && match.minute !== null && !String(match.minute).includes("'") && !['HT', 'FT', 'จบ'].some(term => String(match.minute).includes(term)) ? `${match.minute}'` : match.minute}
-                                </span>
+                                {match.minute !== 'LIVE' && match.minute !== '' && (
+                                  <span className="text-red-400 text-sm font-bold ml-3.5 italic">
+                                    {match.minute !== undefined && match.minute !== null && !String(match.minute).includes("'") && !['HT', 'FT', 'จบ', 'LIVE'].some(term => String(match.minute).toUpperCase().includes(term)) ? `${match.minute}'` : match.minute}
+                                  </span>
+                                )}
                               </div>
                             ) : (
                               <span className="text-sm">{match.time}</span>

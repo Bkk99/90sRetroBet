@@ -7,10 +7,7 @@ import https from "https";
 import * as cheerio from "cheerio";
 
 // Mock Data for Live Matches (Fallback)
-let liveMatches = [
-  { id: "m1", time: "21:00", home: "แมนเชสเตอร์ ยูไนเต็ด", away: "อาร์เซน่อล", isLive: true, score: "1 - 0", minute: "45", homeOdds: 1.95, awayOdds: 1.85, overOdds: 1.90, underOdds: 1.90 },
-  { id: "m4", time: "01:45", home: "ปาร์ม่า", away: "ยูเวนตุส", isLive: true, score: "0 - 0", minute: "12", homeOdds: 2.10, awayOdds: 1.75, overOdds: 1.80, underOdds: 2.00 },
-];
+let liveMatches: any[] = [];
 
 let apiLeagues: any[] = [];
 
@@ -141,11 +138,16 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
               const score = $(el).find('td.utable_f5.classmore').text().trim();
               const prediction = $(el).find('td.utable_f6').text().trim();
               
-              const isFinished = time.includes('FT') || time.includes('จบ');
-              const isLive = !isFinished && score !== '? - ?' && score !== '' && score !== 'VS';
+              const stateText = $(el).find('td.utable_f1 .state').text().trim().toUpperCase();
+              const hasLiveImg = $(el).find('td.utable_f1 .state img[alt="live"]').length > 0;
 
-              // If live, the 'time' cell often contains the minute (e.g. "45", "HT")
-              const liveMinute = isLive ? time : "";
+              const isFinished = stateText === 'FT' || stateText === 'จบ' || time.toUpperCase().includes('FT') || time.includes('จบ');
+              const isPostponed = stateText === 'POSTP.' || stateText === 'เลื่อน' || stateText === 'ยกเลิก' || stateText === 'CANC.';
+              const isLive = !isFinished && !isPostponed && (hasLiveImg || stateText === 'HT' || stateText === 'ครึ่งแรก' || stateText === 'ครึ่งหลัง' || stateText === 'LIVE' || (score !== '? - ?' && score !== '' && score !== 'VS' && stateText !== ''));
+
+              // If live, use stateText (like 'HT') or "LIVE"
+              const liveMinute = isLive ? (stateText || "LIVE") : "";
+              const finalTime = isPostponed ? stateText : time;
 
               // Helper to calculate odds with a strict house advantage (Margin)
               const calculateOddsWithAdvantage = () => {
@@ -216,7 +218,7 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
                 currentLeague.matches.push({
                   id: `g7-${matchId}-${index}`,
                   date: dateLabel,
-                  time: time,
+                  time: finalTime,
                   home: home,
                   away: away,
                   isHomeFavorite: isHomeFavorite,
@@ -301,21 +303,73 @@ async function startServer() {
   // Fetch API every 15 seconds
   setInterval(async () => {
     const newLeagues = await fetchLiveMatches();
-    if (newLeagues) {
-      // Update global apiLeagues
-      const updatedIds = newLeagues.map((l: any) => l.id);
-      apiLeagues = [...newLeagues, ...apiLeagues.filter(l => !updatedIds.includes(l.id))];
+    if (newLeagues && newLeagues.length > 0) {
+      const updates: any[] = [];
+      let hasNewMatches = false;
 
-      const payload = JSON.stringify({ type: "API_LEAGUES", data: newLeagues });
-      wss.clients.forEach((client) => {
-        if (client.readyState === WebSocket.OPEN) {
-          client.send(payload);
+      newLeagues.forEach(newLeague => {
+        const existingLeague = apiLeagues.find(l => l.id === newLeague.id);
+        if (!existingLeague) {
+          hasNewMatches = true;
+        } else {
+          newLeague.matches.forEach((newMatch: any) => {
+            const existingMatch = existingLeague.matches.find((m: any) => m.id === newMatch.id);
+            if (!existingMatch) {
+              hasNewMatches = true;
+            } else {
+              // Preserve existing odds
+              newMatch.homeOdds = existingMatch.homeOdds;
+              newMatch.awayOdds = existingMatch.awayOdds;
+              newMatch.overOdds = existingMatch.overOdds;
+              newMatch.underOdds = existingMatch.underOdds;
+
+              // Check if score, minute, or status changed
+              if (existingMatch.score !== newMatch.score || 
+                  existingMatch.minute !== newMatch.minute || 
+                  existingMatch.isLive !== newMatch.isLive || 
+                  existingMatch.isFinished !== newMatch.isFinished) {
+                
+                existingMatch.score = newMatch.score;
+                existingMatch.minute = newMatch.minute;
+                existingMatch.isLive = newMatch.isLive;
+                existingMatch.isFinished = newMatch.isFinished;
+                
+                updates.push({
+                  id: existingMatch.id,
+                  score: existingMatch.score,
+                  minute: existingMatch.minute,
+                  isLive: existingMatch.isLive,
+                  isFinished: existingMatch.isFinished
+                });
+              }
+            }
+          });
         }
       });
+
+      if (hasNewMatches) {
+        // Update global apiLeagues
+        const updatedIds = newLeagues.map((l: any) => l.id);
+        apiLeagues = [...newLeagues, ...apiLeagues.filter(l => !updatedIds.includes(l.id))];
+
+        const payload = JSON.stringify({ type: "API_LEAGUES", data: newLeagues });
+        wss.clients.forEach((client) => {
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(payload);
+          }
+        });
+      } else if (updates.length > 0) {
+        const payload = JSON.stringify({ type: "UPDATE", data: updates });
+        wss.clients.forEach((client) => {
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(payload);
+          }
+        });
+      }
     }
   }, 15000);
 
-  // Fetch today's and tomorrow's matches every 5 minutes
+  // Fetch today's and tomorrow's matches every 15 seconds for live updates
   setInterval(async () => {
     const today = new Date();
     const dateStr = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
@@ -329,65 +383,73 @@ async function startServer() {
     const newLeagues = [...newTodayLeagues, ...newTomorrowLeagues];
 
     if (newLeagues.length > 0) {
-      // Update global apiLeagues
-      const updatedIds = newLeagues.map((l: any) => l.id);
-      apiLeagues = [...newLeagues, ...apiLeagues.filter(l => !updatedIds.includes(l.id))];
+      const updates: any[] = [];
+      let hasNewMatches = false;
 
-      const payload = JSON.stringify({ type: "API_LEAGUES", data: newLeagues });
-      let clientCount = 0;
-      wss.clients.forEach((client) => {
-        if (client.readyState === WebSocket.OPEN) {
-          client.send(payload);
-          clientCount++;
-        }
-      });
-      console.log(`Broadcasted updates to ${clientCount} clients.`);
-    }
-  }, 30 * 1000); // Fetch every 30 seconds for live updates
-
-  // Simulate mock live match updates
-  setInterval(() => {
-    let updated = false;
-    liveMatches.forEach(match => {
-      const currentMin = Number(match.minute);
-      if (Math.random() > 0.5 && currentMin < 90) {
-        match.minute = String(currentMin + 1);
-        updated = true;
-      }
-      if (Math.random() > 0.95) {
-        const [homeScore, awayScore] = match.score.split(" - ").map(Number);
-        if (Math.random() > 0.5) {
-          match.score = `${homeScore + 1} - ${awayScore}`;
+      newLeagues.forEach(newLeague => {
+        const existingLeague = apiLeagues.find(l => l.id === newLeague.id);
+        if (!existingLeague) {
+          hasNewMatches = true;
         } else {
-          match.score = `${homeScore} - ${awayScore + 1}`;
-        }
-        updated = true;
-      }
-      
-      // Fluctuate odds
-      if (Math.random() > 0.6) {
-        const change = (Math.random() * 0.1 - 0.05);
-        match.homeOdds = Math.max(1.01, match.homeOdds + change);
-        match.awayOdds = Math.max(1.01, match.awayOdds - change);
-        updated = true;
-      }
-      if (Math.random() > 0.6) {
-        const change = (Math.random() * 0.1 - 0.05);
-        match.overOdds = Math.max(1.01, match.overOdds + change);
-        match.underOdds = Math.max(1.01, match.underOdds - change);
-        updated = true;
-      }
-    });
+          newLeague.matches.forEach((newMatch: any) => {
+            const existingMatch = existingLeague.matches.find((m: any) => m.id === newMatch.id);
+            if (!existingMatch) {
+              hasNewMatches = true;
+            } else {
+              // Preserve existing odds
+              newMatch.homeOdds = existingMatch.homeOdds;
+              newMatch.awayOdds = existingMatch.awayOdds;
+              newMatch.overOdds = existingMatch.overOdds;
+              newMatch.underOdds = existingMatch.underOdds;
 
-    if (updated) {
-      const payload = JSON.stringify({ type: "UPDATE", data: liveMatches });
-      wss.clients.forEach((client) => {
-        if (client.readyState === WebSocket.OPEN) {
-          client.send(payload);
+              // Check if score, minute, or status changed
+              if (existingMatch.score !== newMatch.score || 
+                  existingMatch.minute !== newMatch.minute || 
+                  existingMatch.isLive !== newMatch.isLive || 
+                  existingMatch.isFinished !== newMatch.isFinished) {
+                
+                existingMatch.score = newMatch.score;
+                existingMatch.minute = newMatch.minute;
+                existingMatch.isLive = newMatch.isLive;
+                existingMatch.isFinished = newMatch.isFinished;
+                
+                updates.push({
+                  id: existingMatch.id,
+                  score: existingMatch.score,
+                  minute: existingMatch.minute,
+                  isLive: existingMatch.isLive,
+                  isFinished: existingMatch.isFinished
+                });
+              }
+            }
+          });
         }
       });
+
+      if (hasNewMatches) {
+        // If there are new leagues or matches, update the whole state and send API_LEAGUES
+        const updatedIds = newLeagues.map((l: any) => l.id);
+        apiLeagues = [...newLeagues, ...apiLeagues.filter(l => !updatedIds.includes(l.id))];
+        
+        const payload = JSON.stringify({ type: "API_LEAGUES", data: newLeagues });
+        wss.clients.forEach((client) => {
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(payload);
+          }
+        });
+        console.log(`Broadcasted full API_LEAGUES to clients.`);
+      } else if (updates.length > 0) {
+        // If only existing matches changed, send UPDATE
+        const payload = JSON.stringify({ type: "UPDATE", data: updates });
+        wss.clients.forEach((client) => {
+          if (client.readyState === WebSocket.OPEN) {
+            client.send(payload);
+          }
+        });
+        console.log(`Broadcasted ${updates.length} updates to clients.`);
+      }
     }
-  }, 3000);
+  }, 15 * 1000); // Fetch every 15 seconds for live updates
 
   // API routes FIRST
   app.get("/api/health", (req, res) => {
