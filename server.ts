@@ -125,33 +125,103 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
               const oddsTd = $(el).find('td.utable_f3.classodds');
               const oddsText = oddsTd.text().replace(/\u00a0/g, ' ').trim();
               const oddsParts = oddsText.split(/\s+/);
-              const hdp = oddsParts[0] || '';
-              const ou = ''; // Goal7 summary table doesn't provide O/U
+              
+              // Get up to 2 HDP prices
+              const hdps = [];
+              if (oddsParts[0]) hdps.push(oddsParts[0]);
+              if (oddsParts[1] && oddsParts[1] !== oddsParts[0]) hdps.push(oddsParts[1]);
+              if (hdps.length === 0) hdps.push('เสมอ'); // Fallback
+
               const score = $(el).find('td.utable_f5.classmore').text().trim();
               const prediction = $(el).find('td.utable_f6').text().trim();
               
               const isLive = score !== '? - ?' && score !== '';
               const isFinished = false;
 
-              currentLeague.matches.push({
-                id: `g7-${dateLabel}-${matchIdCounter++}`,
-                date: dateLabel,
-                time: time,
-                home: home,
-                away: away,
-                isHomeFavorite: isHomeFavorite,
-                isAwayFavorite: isAwayFavorite,
-                hdp: hdp,
-                homeOdds: 1.90,
-                awayOdds: 1.90,
-                ou: ou,
-                overOdds: 1.90,
-                underOdds: 1.90,
-                isLive: isLive,
-                isFinished: isFinished,
-                score: score,
-                minute: isLive ? "Live" : "0",
-                prediction: prediction
+              // Helper to calculate odds with a strict house advantage (Margin)
+              const calculateOddsWithAdvantage = () => {
+                // True probability of outcome A (0.40 to 0.60)
+                const probA = 0.40 + (Math.random() * 0.20); 
+                const probB = 1 - probA;
+                
+                // Add House Edge (Vigorish) - approx 4.5% per side ensures house profit
+                const houseEdge = 0.045; 
+                const probAWithMargin = probA + houseEdge;
+                const probBWithMargin = probB + houseEdge;
+                
+                // Convert to Decimal Odds
+                const decimalA = 1 / probAWithMargin;
+                const decimalB = 1 / probBWithMargin;
+                
+                // Convert Decimal to Malay Odds
+                const toMalay = (decimal: number) => {
+                  let malay = decimal < 2.0 ? (decimal - 1) : (-1 / (decimal - 1));
+                  // Clamp between -0.99 and 0.99 for realistic display
+                  if (malay > 0.99) malay = 0.99;
+                  if (malay < -0.99) malay = -0.99;
+                  return parseFloat(malay.toFixed(2));
+                };
+                
+                // Randomly assign to home/away to mix up who gets the positive/negative odds
+                const isHomeA = Math.random() > 0.5;
+                return {
+                  home: isHomeA ? toMalay(decimalA) : toMalay(decimalB),
+                  away: isHomeA ? toMalay(decimalB) : toMalay(decimalA)
+                };
+              };
+
+              // Helper to generate O/U based on HDP
+              const getOU = (hdpStr: string) => {
+                let base = 2.5;
+                if (hdpStr === 'เสมอ') base = 2.5;
+                else if (hdpStr.includes('0.5') && !hdpStr.includes('1.5')) base = 2.75;
+                else if (hdpStr.includes('1') && !hdpStr.includes('1.5')) base = 3.0;
+                else if (hdpStr.includes('1.5') && !hdpStr.includes('2.5')) base = 3.25;
+                else if (hdpStr.includes('2') && !hdpStr.includes('2.5')) base = 3.5;
+                else if (hdpStr.includes('2.5') || hdpStr.includes('3')) base = 4.0;
+                
+                const options = [base - 0.25, base, base + 0.25];
+                const selected = options[Math.floor(Math.random() * options.length)];
+                
+                if (selected <= 2.0) return '2';
+                if (selected === 2.25) return '2/2.5';
+                if (selected === 2.5) return '2.5';
+                if (selected === 2.75) return '2.5/3';
+                if (selected === 3.0) return '3';
+                if (selected === 3.25) return '3/3.5';
+                if (selected === 3.5) return '3.5';
+                if (selected === 3.75) return '3.5/4';
+                if (selected === 4.0) return '4';
+                if (selected === 4.25) return '4/4.5';
+                if (selected >= 4.5) return '4.5';
+                return '2.5/3';
+              };
+
+              hdps.forEach((hdpVal, index) => {
+                const hdpOdds = calculateOddsWithAdvantage();
+                const ouOdds = calculateOddsWithAdvantage();
+                const ouVal = getOU(hdpVal);
+
+                currentLeague.matches.push({
+                  id: `g7-${dateLabel}-${matchIdCounter++}-${index}`,
+                  date: dateLabel,
+                  time: time,
+                  home: home,
+                  away: away,
+                  isHomeFavorite: isHomeFavorite,
+                  isAwayFavorite: isAwayFavorite,
+                  hdp: hdpVal,
+                  homeOdds: hdpOdds.home,
+                  awayOdds: hdpOdds.away,
+                  ou: ouVal,
+                  overOdds: ouOdds.home,
+                  underOdds: ouOdds.away,
+                  isLive: isLive,
+                  isFinished: isFinished,
+                  score: score,
+                  minute: isLive ? "Live" : "0",
+                  prediction: prediction
+                });
               });
             }
           });

@@ -136,8 +136,11 @@ function OddsDisplay({ value }: { value: number }) {
     return () => clearTimeout(timer);
   }, [value]);
 
+  const isNegative = value < 0;
+  const textColor = isNegative ? 'text-red-500' : 'text-green-400';
+
   return (
-    <span className={`font-mono font-bold text-base px-1.5 py-0.5 rounded transition-all duration-300 inline-block relative ${flashClass ? flashClass : 'text-green-400'}`}>
+    <span className={`font-mono font-bold text-base px-1.5 py-0.5 rounded transition-all duration-300 inline-block relative ${flashClass ? flashClass : textColor}`}>
       {value.toFixed(2)}
     </span>
   );
@@ -497,7 +500,7 @@ export default function App() {
                         
                         {/* HDP */}
                         <div className="bg-slate-800 flex flex-col justify-center">
-                          <div className="text-center py-1 bg-slate-900/50 text-xs text-slate-400 font-mono border-b border-slate-700">HDP {match.hdp}</div>
+                          <div className="text-center py-1 bg-slate-900/50 text-xs text-slate-400 font-mono border-b border-slate-700">แฮนดิแคป (เต็มเวลา) {match.hdp}</div>
                           <div className="grid grid-cols-2 gap-px bg-slate-700">
                             <motion.button 
                               onClick={() => handleBetClick(match, 'home', match.homeOdds, match.home, `HDP ${match.hdp}`)}
@@ -535,7 +538,7 @@ export default function App() {
                         {/* O/U */}
                         {match.ou && (
                           <div className="bg-slate-800 flex flex-col justify-center">
-                            <div className="text-center py-1 bg-slate-900/50 text-xs text-slate-400 font-mono border-b border-slate-700">O/U {match.ou}</div>
+                            <div className="text-center py-1 bg-slate-900/50 text-xs text-slate-400 font-mono border-b border-slate-700">สูง/ต่ำ (เต็มเวลา) {match.ou}</div>
                             <div className="grid grid-cols-2 gap-px bg-slate-700">
                               <motion.button 
                                 onClick={() => handleBetClick(match, 'over', match.overOdds, 'สูง (Over)', `O/U ${match.ou}`)}
