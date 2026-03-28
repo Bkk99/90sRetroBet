@@ -8,8 +8,8 @@ import * as cheerio from "cheerio";
 
 // Mock Data for Live Matches (Fallback)
 let liveMatches = [
-  { id: "m1", time: "21:00", home: "แมนเชสเตอร์ ยูไนเต็ด", away: "อาร์เซน่อล", isLive: true, score: "1 - 0", minute: 45, homeOdds: 1.95, awayOdds: 1.85, overOdds: 1.90, underOdds: 1.90 },
-  { id: "m4", time: "01:45", home: "ปาร์ม่า", away: "ยูเวนตุส", isLive: true, score: "0 - 0", minute: 12, homeOdds: 2.10, awayOdds: 1.75, overOdds: 1.80, underOdds: 2.00 },
+  { id: "m1", time: "21:00", home: "แมนเชสเตอร์ ยูไนเต็ด", away: "อาร์เซน่อล", isLive: true, score: "1 - 0", minute: "45", homeOdds: 1.95, awayOdds: 1.85, overOdds: 1.90, underOdds: 1.90 },
+  { id: "m4", time: "01:45", home: "ปาร์ม่า", away: "ยูเวนตุส", isLive: true, score: "0 - 0", minute: "12", homeOdds: 2.10, awayOdds: 1.75, overOdds: 1.80, underOdds: 2.00 },
 ];
 
 let apiLeagues: any[] = [];
@@ -97,8 +97,9 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
               let leagueName = $(el).text().trim();
               // Clean up league name
               leagueName = leagueName.replace('บ้านผลบอล โปรแกรมบอล ราคาบอล ', '');
+              const leagueId = `goal7-${leagueName.replace(/\s+/g, '-').toLowerCase()}-${dateLabel}`;
               currentLeague = {
-                id: `goal7-${dateLabel}-${i}`,
+                id: leagueId,
                 name: leagueName,
                 country: "🌍",
                 matches: []
@@ -348,8 +349,9 @@ async function startServer() {
   setInterval(() => {
     let updated = false;
     liveMatches.forEach(match => {
-      if (Math.random() > 0.5 && match.minute < 90) {
-        match.minute += 1;
+      const currentMin = Number(match.minute);
+      if (Math.random() > 0.5 && currentMin < 90) {
+        match.minute = String(currentMin + 1);
         updated = true;
       }
       if (Math.random() > 0.95) {

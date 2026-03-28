@@ -22,7 +22,7 @@ interface Match {
   isLive?: boolean;
   isFinished?: boolean;
   score?: string;
-  minute?: string;
+  minute?: string | number;
 }
 
 interface League {
@@ -146,7 +146,7 @@ function OddsDisplay({ value }: { value: number }) {
   );
 }
 
-function LiveScoreDisplay({ score, className = "" }: { score: string, className?: string }) {
+function LiveScoreDisplay({ score, className = "" }: { score: string | number, className?: string }) {
   const prevScore = useRef(score);
   const [flash, setFlash] = useState(false);
 
@@ -516,7 +516,7 @@ export default function App() {
                                   <span className="text-red-500 font-bold text-xs">LIVE</span>
                                 </div>
                                 <span className="text-red-400 text-sm font-bold ml-3.5 italic">
-                                  {match.minute && !match.minute.includes("'") && !['HT', 'FT', 'จบ'].includes(match.minute) ? `${match.minute}'` : match.minute}
+                                  {match.minute !== undefined && match.minute !== null && !String(match.minute).includes("'") && !['HT', 'FT', 'จบ'].includes(String(match.minute)) ? `${match.minute}'` : match.minute}
                                 </span>
                               </div>
                             ) : (
