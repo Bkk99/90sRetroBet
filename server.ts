@@ -141,8 +141,8 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
               const score = $(el).find('td.utable_f5.classmore').text().trim();
               const prediction = $(el).find('td.utable_f6').text().trim();
               
-              const isLive = score !== '? - ?' && score !== '' && score !== 'VS';
-              const isFinished = time === 'FT' || time === 'จบ';
+              const isFinished = time.includes('FT') || time.includes('จบ');
+              const isLive = !isFinished && score !== '? - ?' && score !== '' && score !== 'VS';
 
               // If live, the 'time' cell often contains the minute (e.g. "45", "HT")
               const liveMinute = isLive ? time : "";

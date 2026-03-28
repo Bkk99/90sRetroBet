@@ -516,7 +516,7 @@ export default function App() {
                                   <span className="text-red-500 font-bold text-xs">LIVE</span>
                                 </div>
                                 <span className="text-red-400 text-sm font-bold ml-3.5 italic">
-                                  {match.minute !== undefined && match.minute !== null && !String(match.minute).includes("'") && !['HT', 'FT', 'จบ'].includes(String(match.minute)) ? `${match.minute}'` : match.minute}
+                                  {match.minute !== undefined && match.minute !== null && !String(match.minute).includes("'") && !['HT', 'FT', 'จบ'].some(term => String(match.minute).includes(term)) ? `${match.minute}'` : match.minute}
                                 </span>
                               </div>
                             ) : (
