@@ -110,13 +110,17 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
             const timeTd = $(el).find('td.utable_f1').eq(0);
             const time = timeTd.text().trim();
             
-            if (time && time.includes(':') && currentLeague) {
+            // Goal7 time can be "21:00" or "Live" or "เลื่อน"
+            if (time && currentLeague) {
               const homeSpan = $(el).find('td.utable_f2 span');
               const awaySpan = $(el).find('td.utable_f4 span');
               
               let home = homeSpan.text().trim() || $(el).find('td.utable_f2').text().trim();
               let away = awaySpan.text().trim() || $(el).find('td.utable_f4').text().trim();
               
+              // If we don't have teams, it's not a match row
+              if (!home || !away) return;
+
               home = home.replace(/\[\d+\]/g, '').trim();
               away = away.replace(/\[\d+\]/g, '').trim();
               
@@ -136,8 +140,11 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
               const score = $(el).find('td.utable_f5.classmore').text().trim();
               const prediction = $(el).find('td.utable_f6').text().trim();
               
-              const isLive = score !== '? - ?' && score !== '';
-              const isFinished = false;
+              const isLive = score !== '? - ?' && score !== '' && score !== 'VS';
+              const isFinished = time === 'FT' || time === 'จบ';
+
+              // If live, the 'time' cell often contains the minute (e.g. "45", "HT")
+              const liveMinute = isLive ? time : "";
 
               // Helper to calculate odds with a strict house advantage (Margin)
               const calculateOddsWithAdvantage = () => {
@@ -203,8 +210,10 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
                 const ouOdds = calculateOddsWithAdvantage();
                 const ouVal = getOU(hdpVal);
 
+                const matchId = `${home}-${away}-${dateLabel}`.replace(/\s+/g, '-').toLowerCase();
+
                 currentLeague.matches.push({
-                  id: `g7-${dateLabel}-${matchIdCounter++}-${index}`,
+                  id: `g7-${matchId}-${index}`,
                   date: dateLabel,
                   time: time,
                   home: home,
@@ -220,7 +229,7 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
                   isLive: isLive,
                   isFinished: isFinished,
                   score: score,
-                  minute: isLive ? "Live" : "0",
+                  minute: liveMinute,
                   prediction: prediction
                 });
               });
@@ -324,13 +333,16 @@ async function startServer() {
       apiLeagues = [...newLeagues, ...apiLeagues.filter(l => !updatedIds.includes(l.id))];
 
       const payload = JSON.stringify({ type: "API_LEAGUES", data: newLeagues });
+      let clientCount = 0;
       wss.clients.forEach((client) => {
         if (client.readyState === WebSocket.OPEN) {
           client.send(payload);
+          clientCount++;
         }
       });
+      console.log(`Broadcasted updates to ${clientCount} clients.`);
     }
-  }, 5 * 60 * 1000);
+  }, 30 * 1000); // Fetch every 30 seconds for live updates
 
   // Simulate mock live match updates
   setInterval(() => {

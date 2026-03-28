@@ -178,6 +178,8 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState<string>("ทั้งหมด");
   const [selectedMatchDetails, setSelectedMatchDetails] = useState<Match | null>(null);
 
+  const [lastUpdated, setLastUpdated] = useState<string>(new Date().toLocaleTimeString('th-TH'));
+
   // Helper functions for date filtering
   const getTodayDateStr = () => {
     const today = new Date();
@@ -275,50 +277,76 @@ export default function App() {
       })
       .catch(err => console.error("Initial fetch error:", err));
 
-    const ws = new WebSocket(wsUrl);
+    let ws: WebSocket;
+    let reconnectTimer: NodeJS.Timeout;
 
-    ws.onmessage = (event) => {
-      try {
-        const message = JSON.parse(event.data);
-        if (message.type === 'INIT' || message.type === 'UPDATE') {
-          const liveUpdates = message.data;
+    const connect = () => {
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        console.log("WebSocket connected");
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const message = JSON.parse(event.data);
+          if (message.type === 'INIT' || message.type === 'UPDATE' || message.type === 'API_LEAGUES') {
+            setLastUpdated(new Date().toLocaleTimeString('th-TH'));
+          }
           
-          setLeagues(prevLeagues => prevLeagues.map(league => ({
-            ...league,
-            matches: league.matches.map(match => {
-              const update = liveUpdates.find((u: any) => u.id === match.id);
-              if (update) {
-                return { 
-                  ...match, 
-                  score: update.score, 
-                  minute: `${update.minute}'`,
-                  isLive: update.isLive,
-                  isFinished: update.isFinished || false,
-                  homeOdds: update.homeOdds || match.homeOdds,
-                  awayOdds: update.awayOdds || match.awayOdds,
-                  overOdds: update.overOdds || match.overOdds,
-                  underOdds: update.underOdds || match.underOdds
-                };
-              }
-              return match;
-            })
-          })));
-        } else if (message.type === 'API_LEAGUES') {
-          const apiLeagues = message.data;
-          setLeagues(prevLeagues => {
-            // Remove existing API leagues that are being updated
-            const updatedIds = apiLeagues.map((l: any) => l.id);
-            const filtered = prevLeagues.filter(l => !updatedIds.includes(l.id));
-            return [...apiLeagues, ...filtered];
-          });
+          if (message.type === 'INIT' || message.type === 'UPDATE') {
+            const liveUpdates = message.data;
+            
+            setLeagues(prevLeagues => prevLeagues.map(league => ({
+              ...league,
+              matches: league.matches.map(match => {
+                const update = liveUpdates.find((u: any) => u.id === match.id);
+                if (update) {
+                  return { 
+                    ...match, 
+                    score: update.score, 
+                    minute: update.minute,
+                    isLive: update.isLive,
+                    isFinished: update.isFinished || false,
+                    homeOdds: update.homeOdds || match.homeOdds,
+                    awayOdds: update.awayOdds || match.awayOdds,
+                    overOdds: update.overOdds || match.overOdds,
+                    underOdds: update.underOdds || match.underOdds
+                  };
+                }
+                return match;
+              })
+            })));
+          } else if (message.type === 'API_LEAGUES') {
+            const apiLeagues = message.data;
+            setLeagues(prevLeagues => {
+              // Remove existing API leagues that are being updated
+              const updatedIds = apiLeagues.map((l: any) => l.id);
+              const filtered = prevLeagues.filter(l => !updatedIds.includes(l.id));
+              return [...apiLeagues, ...filtered];
+            });
+          }
+        } catch (err) {
+          console.error("WebSocket message error:", err);
         }
-      } catch (err) {
-        console.error("WebSocket message error:", err);
-      }
+      };
+
+      ws.onclose = () => {
+        console.log("WebSocket disconnected, reconnecting...");
+        reconnectTimer = setTimeout(connect, 3000);
+      };
+
+      ws.onerror = (err) => {
+        console.error("WebSocket error:", err);
+        ws.close();
+      };
     };
 
+    connect();
+
     return () => {
-      ws.close();
+      if (ws) ws.close();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
     };
   }, []);
 
@@ -371,6 +399,7 @@ export default function App() {
           </div>
           
           <div className="hidden md:flex items-center gap-4 text-sm font-mono text-slate-400">
+            <div className="flex items-center gap-1 text-xs text-slate-500 italic">อัพเดตล่าสุด: {lastUpdated}</div>
             <div className="flex items-center gap-1"><Clock size={16} /> {new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}</div>
             <div className="px-3 py-1 bg-slate-800 rounded text-green-400 border border-slate-700">เครดิต: 10,000 ฿</div>
             <button 
@@ -476,19 +505,30 @@ export default function App() {
                         className="col-span-1 md:col-span-6 flex flex-col md:flex-row gap-3 p-3 md:p-0 border-b border-slate-700 md:border-0 cursor-pointer hover:bg-slate-700/50 transition-colors rounded"
                         onClick={() => setSelectedMatchDetails(match)}
                       >
-                        <div className="flex items-center justify-between md:justify-start md:w-20 shrink-0 font-mono text-slate-400">
-                          {match.isFinished ? (
-                            <span className="text-slate-500 font-bold bg-slate-800 px-2 py-0.5 rounded text-xs">FT</span>
-                          ) : match.isLive ? (
-                            <div className="flex items-center gap-1.5">
-                              <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse shadow-[0_0_5px_rgba(239,68,68,0.8)]"></div>
-                              <span className="text-red-500 font-bold text-xs">LIVE</span>
-                              <LiveScoreDisplay score={match.minute || ''} className="text-red-400 text-xs" />
-                            </div>
-                          ) : (
-                            <span>{match.time}</span>
-                          )}
-                          {(match.isLive || match.isFinished) && <LiveScoreDisplay score={match.score || ''} className="md:hidden font-bold text-white" />}
+                        <div className="flex items-center justify-between md:justify-start md:w-24 shrink-0 font-mono text-slate-400">
+                          <div className="flex flex-col">
+                            {match.isFinished ? (
+                              <span className="text-slate-500 font-bold bg-slate-800 px-2 py-0.5 rounded text-xs w-fit">FT</span>
+                            ) : match.isLive ? (
+                              <div className="flex flex-col gap-0.5">
+                                <div className="flex items-center gap-1.5">
+                                  <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse shadow-[0_0_5px_rgba(239,68,68,0.8)]"></div>
+                                  <span className="text-red-500 font-bold text-xs">LIVE</span>
+                                </div>
+                                <span className="text-red-400 text-sm font-bold ml-3.5 italic">
+                                  {match.minute && !match.minute.includes("'") && !['HT', 'FT', 'จบ'].includes(match.minute) ? `${match.minute}'` : match.minute}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-sm">{match.time}</span>
+                            )}
+                            {match.date && match.date !== todayStr && (
+                              <span className="text-[10px] text-slate-500">
+                                {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
+                              </span>
+                            )}
+                          </div>
+                          {(match.isLive || match.isFinished) && <LiveScoreDisplay score={match.score || ''} className="md:hidden font-bold text-white text-lg" />}
                         </div>
                         
                         <div className="flex-1 space-y-2">
