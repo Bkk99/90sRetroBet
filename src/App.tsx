@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity } from 'lucide-react';
+import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp } from 'lucide-react';
 
 // --- Types ---
 type BetType = 'home' | 'away' | 'over' | 'under';
@@ -651,24 +651,26 @@ export default function App() {
               animate={{ y: 0 }}
               exit={{ y: "100%" }}
               transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className="md:hidden fixed bottom-0 left-0 right-0 z-50 max-h-[85vh] overflow-y-auto"
+              className="md:hidden fixed bottom-0 left-0 right-0 z-50 flex flex-col justify-end"
             >
-              <div className="flex justify-end p-2">
-                <button onClick={() => setIsSlipOpen(false)} className="p-2 bg-slate-800 rounded-full text-white">
+              <div className="flex justify-end p-2 pointer-events-none">
+                <button onClick={() => setIsSlipOpen(false)} className="p-2 bg-slate-800 rounded-full text-white pointer-events-auto shadow-lg">
                   <X size={20} />
                 </button>
               </div>
-              <BetSlip 
-                bets={bets} 
-                removeBet={removeBet} 
-                clearAllBets={clearAllBets}
-                stake={stake} 
-                setStake={setStake} 
-                totalOdds={totalOdds} 
-                potentialWin={potentialWin} 
-                betHistory={betHistory}
-                setBetHistory={setBetHistory}
-              />
+              <div className="pointer-events-auto">
+                <BetSlip 
+                  bets={bets} 
+                  removeBet={removeBet} 
+                  clearAllBets={clearAllBets}
+                  stake={stake} 
+                  setStake={setStake} 
+                  totalOdds={totalOdds} 
+                  potentialWin={potentialWin} 
+                  betHistory={betHistory}
+                  setBetHistory={setBetHistory}
+                />
+              </div>
             </motion.div>
           </>
         )}
@@ -693,6 +695,7 @@ function BetSlip({ bets, removeBet, clearAllBets, stake, setStake, totalOdds, po
   const [showConfirm, setShowConfirm] = useState(false);
   const [activeTab, setActiveTab] = useState<'current' | 'history'>('current');
   const [selectedHistory, setSelectedHistory] = useState<BetHistoryItem | null>(null);
+  const [isBetsCollapsed, setIsBetsCollapsed] = useState(false);
 
   const handleSubmit = () => {
     const newHistoryItem: BetHistoryItem = {
@@ -717,7 +720,7 @@ function BetSlip({ bets, removeBet, clearAllBets, stake, setStake, totalOdds, po
 
   return (
     <div 
-      className="bg-[#fef08a] text-slate-900 rounded shadow-2xl relative pt-4 pb-6 px-4 font-mono paper-texture overflow-hidden flex flex-col max-h-[85vh] md:max-h-[calc(100vh-8rem)]"
+      className="bg-[#fef08a] text-slate-900 rounded-t-2xl md:rounded shadow-2xl relative pt-4 pb-6 px-4 font-mono paper-texture overflow-hidden flex flex-col max-h-[85vh] md:max-h-[calc(100vh-8rem)]"
       style={{ backgroundImage: 'repeating-linear-gradient(transparent, transparent 27px, rgba(0,0,0,0.04) 28px)' }}
     >
       <div className="receipt-top z-10"></div>
@@ -860,12 +863,18 @@ function BetSlip({ bets, removeBet, clearAllBets, stake, setStake, totalOdds, po
                     <CheckCircle2 size={16} /> เดิมพันทั้งหมด
                   </button>
 
-                  <div className="flex justify-between items-center text-sm font-bold border-b border-slate-400 pb-1">
-                    <span>สเต็ป {bets.length}</span>
+                  <div 
+                    className="flex justify-between items-center text-sm font-bold border-b border-slate-400 pb-2 cursor-pointer hover:bg-black/5 p-1 rounded transition-colors"
+                    onClick={() => setIsBetsCollapsed(!isBetsCollapsed)}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span>สเต็ป {bets.length}</span>
+                      {isBetsCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+                    </div>
                     <div className="flex items-center gap-3">
                       <button 
-                        onClick={clearAllBets}
-                        className="text-xs text-red-600 hover:text-red-800 flex items-center gap-1 transition-colors"
+                        onClick={(e) => { e.stopPropagation(); clearAllBets(); }}
+                        className="text-xs text-red-600 hover:text-red-800 flex items-center gap-1 transition-colors bg-white/50 px-2 py-1 rounded"
                       >
                         <Trash2 size={12} /> ล้างทั้งหมด
                       </button>
@@ -873,35 +882,44 @@ function BetSlip({ bets, removeBet, clearAllBets, stake, setStake, totalOdds, po
                     </div>
                   </div>
                   
-                  <AnimatePresence>
-                    {bets.map((bet: SelectedBet) => (
-                      <motion.div 
-                        key={bet.matchId}
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
-                        className="relative border-b border-dashed border-slate-300 pb-3"
+                  <AnimatePresence initial={false}>
+                    {!isBetsCollapsed && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        className="overflow-hidden"
                       >
-                        <button 
-                          onClick={() => removeBet(bet.matchId)}
-                          className="absolute -left-2 -top-1 text-red-500 hover:text-red-700 bg-[#fef08a] p-1 z-20"
-                        >
-                          <X size={16} />
-                        </button>
-                        <div className="pl-4">
-                          <div className="text-xs text-slate-600 truncate">{bet.match.home} vs {bet.match.away}</div>
-                          <div className="flex justify-between items-end mt-1">
-                            <div>
-                              <div className="font-bold text-sm text-red-700 flex items-center gap-1">
-                                <CheckCircle2 size={14} /> {bet.selection}
+                        {bets.map((bet: SelectedBet) => (
+                          <motion.div 
+                            key={bet.matchId}
+                            initial={{ opacity: 0, x: -20 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: 20 }}
+                            className="relative border-b border-dashed border-slate-300 pb-3 pt-2"
+                          >
+                            <button 
+                              onClick={() => removeBet(bet.matchId)}
+                              className="absolute -left-2 top-1 text-red-500 hover:text-red-700 bg-[#fef08a] p-1 z-20 rounded-full"
+                            >
+                              <X size={16} />
+                            </button>
+                            <div className="pl-5">
+                              <div className="text-xs text-slate-600 truncate">{bet.match.home} vs {bet.match.away}</div>
+                              <div className="flex justify-between items-end mt-1">
+                                <div>
+                                  <div className="font-bold text-sm text-red-700 flex items-center gap-1">
+                                    <CheckCircle2 size={14} /> {bet.selection}
+                                  </div>
+                                  <div className="text-xs text-slate-500">{bet.market}</div>
+                                </div>
+                                <div className="font-bold text-lg">{bet.odds.toFixed(2)}</div>
                               </div>
-                              <div className="text-xs text-slate-500">{bet.market}</div>
                             </div>
-                            <div className="font-bold text-lg">{bet.odds.toFixed(2)}</div>
-                          </div>
-                        </div>
+                          </motion.div>
+                        ))}
                       </motion.div>
-                    ))}
+                    )}
                   </AnimatePresence>
                 </div>
               )}
