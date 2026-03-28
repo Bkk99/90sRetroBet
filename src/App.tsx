@@ -122,16 +122,16 @@ function OddsDisplay({ value }: { value: number }) {
 
   useEffect(() => {
     if (value > prevValue.current) {
-      setFlashClass('bg-green-500 text-white scale-110 shadow-[0_0_10px_rgba(34,197,94,0.8)] z-10');
+      setFlashClass('bg-green-500 text-white scale-110 shadow-[0_0_15px_rgba(34,197,94,0.8)] z-10 animate-pulse');
     } else if (value < prevValue.current) {
-      setFlashClass('bg-red-500 text-white scale-110 shadow-[0_0_10px_rgba(239,68,68,0.8)] z-10');
+      setFlashClass('bg-red-500 text-white scale-110 shadow-[0_0_15px_rgba(239,68,68,0.8)] z-10 animate-pulse');
     }
     
     prevValue.current = value;
     
     const timer = setTimeout(() => {
       setFlashClass(null);
-    }, 1000);
+    }, 1500);
     
     return () => clearTimeout(timer);
   }, [value]);
@@ -296,27 +296,34 @@ export default function App() {
           
           if (message.type === 'INIT' || message.type === 'UPDATE') {
             const liveUpdates = message.data;
+            const updateMap = new Map(liveUpdates.map((u: any) => [u.id, u]));
             
-            setLeagues(prevLeagues => prevLeagues.map(league => ({
-              ...league,
-              matches: league.matches.map(match => {
-                const update = liveUpdates.find((u: any) => u.id === match.id);
-                if (update) {
-                  return { 
-                    ...match, 
-                    score: update.score, 
-                    minute: update.minute,
-                    isLive: update.isLive,
-                    isFinished: update.isFinished || false,
-                    homeOdds: update.homeOdds || match.homeOdds,
-                    awayOdds: update.awayOdds || match.awayOdds,
-                    overOdds: update.overOdds || match.overOdds,
-                    underOdds: update.underOdds || match.underOdds
-                  };
-                }
-                return match;
-              })
-            })));
+            setLeagues(prevLeagues => prevLeagues.map(league => {
+              // Check if any match in this league needs an update
+              const hasUpdate = league.matches.some(match => updateMap.has(match.id));
+              if (!hasUpdate) return league;
+
+              return {
+                ...league,
+                matches: league.matches.map(match => {
+                  const update: any = updateMap.get(match.id);
+                  if (update) {
+                    return { 
+                      ...match, 
+                      score: update.score !== undefined ? update.score : match.score, 
+                      minute: update.minute !== undefined ? update.minute : match.minute,
+                      isLive: update.isLive !== undefined ? update.isLive : match.isLive,
+                      isFinished: update.isFinished !== undefined ? update.isFinished : match.isFinished,
+                      homeOdds: update.homeOdds || match.homeOdds,
+                      awayOdds: update.awayOdds || match.awayOdds,
+                      overOdds: update.overOdds || match.overOdds,
+                      underOdds: update.underOdds || match.underOdds
+                    };
+                  }
+                  return match;
+                })
+              };
+            }));
           } else if (message.type === 'API_LEAGUES') {
             const apiLeagues = message.data;
             setLeagues(prevLeagues => {

@@ -9,7 +9,24 @@ async function run() {
   const data = await res.text();
   const $ = cheerio.load(data);
   console.log('Total tr:', $('tr').length);
-  const scripts = $('script').map((i, el) => $(el).attr('src')).get();
-  console.log('Scripts:', scripts);
+  $('tr').each((i, el) => {
+    const isLeague = $(el).find('td.utable_league').length > 0;
+    if (isLeague) return;
+
+    const timeTd = $(el).find('td.utable_f1').eq(0);
+    const time = timeTd.text().trim();
+    
+    if (time) {
+      const homeSpan = $(el).find('td.utable_f2 span');
+      const awaySpan = $(el).find('td.utable_f4 span');
+      
+      let home = homeSpan.text().trim() || $(el).find('td.utable_f2').text().trim();
+      let away = awaySpan.text().trim() || $(el).find('td.utable_f4').text().trim();
+      
+      if (home.includes('เจ้าบ้าน') || away.includes('ทีมเยือน')) {
+        console.log(`Found placeholder match: ${home} vs ${away}, class: ${$(el).attr('class')}`);
+      }
+    }
+  });
 }
 run();
