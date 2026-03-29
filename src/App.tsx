@@ -593,14 +593,19 @@ export default function App() {
                 </div>
 
                 {/* Match Cards */}
-                {league.matches.map(match => (
+                {league.matches.map((match, index) => {
+                  const isSameAsPrevious = index > 0 && 
+                    league.matches[index - 1].home === match.home && 
+                    league.matches[index - 1].away === match.away;
+
+                  return (
                   <div key={match.id} className={`bg-slate-800/80 border border-slate-700 rounded-lg overflow-hidden transition-colors ${match.isFinished ? 'opacity-60 grayscale' : 'hover:border-slate-600'}`}>
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-0 md:gap-4 p-0 md:p-4 items-center">
                       
                       {/* Time & Teams */}
                       <div 
-                        className="col-span-1 md:col-span-6 flex flex-col md:flex-row gap-3 p-3 md:p-0 border-b border-slate-700 md:border-0 cursor-pointer hover:bg-slate-700/50 transition-colors rounded"
-                        onClick={() => setSelectedMatchDetails(match)}
+                        className={`col-span-1 md:col-span-6 flex flex-col md:flex-row gap-3 p-3 md:p-0 border-b border-slate-700 md:border-0 cursor-pointer hover:bg-slate-700/50 transition-colors rounded ${isSameAsPrevious ? 'hidden md:flex md:invisible pointer-events-none' : ''}`}
+                        onClick={() => !isSameAsPrevious ? setSelectedMatchDetails(match) : undefined}
                       >
                         <div className="flex items-center justify-between md:justify-start md:w-24 shrink-0 font-mono text-slate-400">
                           <div className="flex flex-col">
@@ -750,7 +755,8 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
             ))
