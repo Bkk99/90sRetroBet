@@ -233,8 +233,8 @@ function calculateLiveMinute(part: string, timer: string) {
       const t = timer.split("-");
       if (t.length < 6) return "";
       const y  = parseInt(t[0], 10) - 543;
-      const mo = parseInt(t[1], 10) - 1;
-      const d  = parseInt(t[2], 10);
+      const d  = parseInt(t[1], 10);
+      const mo = parseInt(t[2], 10) - 1;
       const hh = parseInt(t[3], 10);
       const mm = parseInt(t[4], 10);
       const ss = parseInt(t[5], 10);
@@ -250,8 +250,8 @@ function calculateLiveMinute(part: string, timer: string) {
       const t = timer.split("-");
       if (t.length < 6) return "";
       const y = parseInt(t[0], 10) - 543; 
-      const mo = parseInt(t[1], 10) - 1;
-      const d = parseInt(t[2], 10);
+      const d = parseInt(t[1], 10);
+      const mo = parseInt(t[2], 10) - 1;
       const hh = parseInt(t[3], 10);
       const ii = parseInt(t[4], 10);
       const ss = parseInt(t[5], 10);
@@ -259,14 +259,9 @@ function calculateLiveMinute(part: string, timer: string) {
       const startStamp = thaiDateToTimestamp(y, mo, d, hh, ii, ss);
       const nowStamp = new Date().getTime();
       let diff = Math.round((nowStamp - startStamp) / 1000);
-      const d2 = Math.floor(diff/(24*60*60));
-      diff -= d2*24*60*60;
-      const h  = Math.floor(diff/(60*60));
-      diff -= h*60*60;
-      const mi = Math.floor(diff/60);
-      diff -= mi*60;
+      const mi = Math.max(0, Math.floor(diff / 60));
       const goTime = mi + 45;
-      return goTime.toString();
+      return (goTime > 90) ? "90+" : goTime.toString();
   }
 
   if (part == "2") return "HT";
