@@ -528,37 +528,39 @@ export default function App() {
           
           {/* Filters */}
           <div className="space-y-3">
-            <div className="flex flex-wrap gap-2 items-center">
-              <span className="text-slate-400 text-sm py-2 px-2 shrink-0">วันที่:</span>
-              {["ทั้งหมด", "เมื่อวาน", "วันนี้", "พรุ่งนี้"].map((date) => (
-                <button
-                  key={date}
-                  onClick={() => setDateFilter(date)}
-                  className={`px-4 py-1.5 rounded-full text-sm font-bold transition-all ${
-                    dateFilter === date 
-                      ? "bg-red-600 text-white shadow-[0_0_10px_rgba(220,38,38,0.5)]" 
-                      : "bg-slate-800 text-slate-400 hover:bg-slate-700"
-                  }`}
-                >
-                  {date}
-                </button>
-              ))}
+            <div className="flex items-center gap-2">
+              <div className="flex-1 flex gap-2 overflow-x-auto pb-1 scrollbar-hide snap-x items-center">
+                <span className="text-slate-400 text-sm py-1 pr-1 shrink-0">วันที่:</span>
+                {["ทั้งหมด", "เมื่อวาน", "วันนี้", "พรุ่งนี้"].map((date) => (
+                  <button
+                    key={date}
+                    onClick={() => setDateFilter(date)}
+                    className={`px-3 py-1.5 md:px-4 md:py-1.5 rounded-full text-xs md:text-sm font-bold whitespace-nowrap transition-all snap-start shrink-0 ${
+                      dateFilter === date 
+                        ? "bg-red-600 text-white shadow-[0_0_10px_rgba(220,38,38,0.5)]" 
+                        : "bg-slate-800 text-slate-400 hover:bg-slate-700"
+                    }`}
+                  >
+                    {date}
+                  </button>
+                ))}
+              </div>
               <button 
                 onClick={() => window.location.reload()}
-                className="ml-auto p-2 bg-slate-800 text-slate-400 rounded-full hover:bg-slate-700 transition-colors"
+                className="p-2 bg-slate-800 text-slate-400 rounded-full hover:bg-slate-700 transition-colors shrink-0 mb-1"
                 title="รีเฟรชข้อมูล"
               >
                 <Activity size={16} />
               </button>
             </div>
             
-            <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide snap-x">
-              <span className="text-slate-400 text-sm py-2 px-2 shrink-0">สถานะ:</span>
+            <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide snap-x items-center">
+              <span className="text-slate-400 text-sm py-1 pr-1 shrink-0">สถานะ:</span>
               {['ทั้งหมด', 'กำลังแข่ง', 'ยังไม่แข่ง', 'จบแล้ว'].map((filter) => (
                 <button 
                   key={filter}
                   onClick={() => setStatusFilter(filter)}
-                  className={`px-4 py-1.5 text-sm rounded-full font-medium whitespace-nowrap transition-all snap-start ${
+                  className={`px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full font-medium whitespace-nowrap transition-all snap-start shrink-0 ${
                     statusFilter === filter 
                       ? 'bg-blue-600 text-white shadow-[0_0_10px_rgba(37,99,235,0.5)]' 
                       : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
