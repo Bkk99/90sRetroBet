@@ -123,6 +123,24 @@ function OddsDisplay({ value }: { value: number }) {
   );
 }
 
+function LeagueLogo({ src, alt, fallback }: { src?: string, alt: string, fallback: string }) {
+  const [error, setError] = useState(false);
+
+  if (!src || error) {
+    return <span className="text-xl">{fallback}</span>;
+  }
+
+  return (
+    <img 
+      src={src} 
+      alt={alt} 
+      className="w-6 h-6 object-contain" 
+      referrerPolicy="no-referrer"
+      onError={() => setError(true)}
+    />
+  );
+}
+
 function LiveScoreDisplay({ score, className = "" }: { score: string | number, className?: string }) {
   const prevScore = useRef(score);
   const [flash, setFlash] = useState(false);
@@ -561,16 +579,7 @@ export default function App() {
             filteredLeagues.map(league => (
               <div key={league.id} className="space-y-3">
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-700">
-                  {league.logo ? (
-                    <img 
-                      src={league.logo} 
-                      alt={league.name} 
-                      className="w-6 h-6 object-contain" 
-                      referrerPolicy="no-referrer" 
-                    />
-                  ) : (
-                    <span className="text-xl">{league.country}</span>
-                  )}
+                  <LeagueLogo src={league.logo} alt={league.name} fallback={league.country} />
                   <h2 className="text-lg font-semibold text-yellow-400">{league.name}</h2>
                 </div>
 
