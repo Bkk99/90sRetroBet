@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp } from 'lucide-react';
+import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell } from 'lucide-react';
+import { Toaster, toast } from 'sonner';
 
 // --- Types ---
 type BetType = 'home' | 'away' | 'over' | 'under';
@@ -23,12 +24,17 @@ interface Match {
   isFinished?: boolean;
   score?: string;
   minute?: string | number;
+  leagueName?: string;
+  leagueLogo?: string;
+  prediction?: string;
+  fullTimeText?: string;
 }
 
 interface League {
   id: string;
   name: string;
   country: string;
+  logo?: string;
   matches: Match[];
 }
 
@@ -48,40 +54,11 @@ interface BetHistoryItem {
   stake: string;
   totalOdds: string;
   potentialWin: string;
+  status?: 'win' | 'loss' | 'pending';
 }
 
-// --- Mock Data (90s Classic Teams) ---
-const LEAGUES: League[] = [
-  {
-    id: "l1",
-    name: "พรีเมียร์ลีก อังกฤษ",
-    country: "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
-    matches: [
-      { id: "m1", time: "21:00", home: "แมนเชสเตอร์ ยูไนเต็ด", away: "อาร์เซน่อล", hdp: "0.5", homeOdds: 1.95, awayOdds: 1.85, ou: "2.5", overOdds: 1.90, underOdds: 1.90, isLive: true, score: "1 - 0", minute: "45'" },
-      { id: "m2", time: "21:00", home: "แบล็คเบิร์น โรเวอร์ส", away: "นิวคาสเซิ่ล", hdp: "0", homeOdds: 1.90, awayOdds: 1.90, ou: "2.5/3", overOdds: 2.05, underOdds: 1.75 },
-      { id: "m3", time: "23:30", home: "ลิเวอร์พูล", away: "ลีดส์ ยูไนเต็ด", hdp: "0.5/1", homeOdds: 1.80, awayOdds: 2.05, ou: "2.5", overOdds: 1.85, underOdds: 1.95 },
-    ]
-  },
-  {
-    id: "l2",
-    name: "กัลโช่ เซเรีย อา อิตาลี",
-    country: "🇮🇹",
-    matches: [
-      { id: "m4", time: "01:45", home: "ปาร์ม่า", away: "ยูเวนตุส", hdp: "-0.5", homeOdds: 2.10, awayOdds: 1.75, ou: "2", overOdds: 1.80, underOdds: 2.00, isFinished: true, score: "2 - 1" },
-      { id: "m5", time: "20:00", home: "เอซี มิลาน", away: "อินเตอร์ มิลาน", hdp: "0", homeOdds: 1.85, awayOdds: 1.85, ou: "2.5", overOdds: 1.95, underOdds: 1.85 },
-      { id: "m6", time: "20:00", home: "ฟิออเรนติน่า", away: "ลาซิโอ", hdp: "0.5", homeOdds: 1.95, awayOdds: 1.95, ou: "2.5", overOdds: 1.90, underOdds: 1.90 },
-    ]
-  },
-  {
-    id: "l3",
-    name: "ลาลีกา สเปน",
-    country: "🇪🇸",
-    matches: [
-      { id: "m7", time: "02:00", home: "บาร์เซโลน่า", away: "เรอัล มาดริด", hdp: "0.5", homeOdds: 1.85, awayOdds: 2.05, ou: "3", overOdds: 1.95, underOdds: 1.85 },
-      { id: "m8", time: "22:00", home: "เดปอร์ติโบ ลา กอรุนญ่า", away: "บาเลนเซีย", hdp: "0", homeOdds: 1.90, awayOdds: 1.90, ou: "2.5", overOdds: 2.00, underOdds: 1.80 },
-    ]
-  }
-];
+// --- Mock Data (Empty initial state, will be populated by API) ---
+const LEAGUES: League[] = [];
 
 const NEWS_TICKER = [
   "🔥 ด่วน! โรนัลโด้ (R9) ย้ายซบ อินเตอร์ มิลาน ด้วยค่าตัวสถิติโลก",
@@ -166,6 +143,25 @@ function LiveScoreDisplay({ score, className = "" }: { score: string | number, c
   );
 }
 
+function TickingMatchMinute({ minute, time, isLive }: { minute?: string | number, time: string, isLive?: boolean }) {
+  if (!isLive || !minute || minute === 'LIVE') return null;
+  
+  const showMinuteMark = typeof minute === 'number' || /^\d+\+?$/.test(minute.toString());
+
+  return (
+    <span className="text-red-500 font-black text-base animate-pulse ml-1">
+      {minute}
+      {showMinuteMark && <span className="text-xs font-normal ml-0.5">'</span>}
+    </span>
+  );
+}
+
+// Helper functions for date filtering (Using Thailand time UTC+7)
+const getThaiDate = () => {
+  const now = new Date();
+  return new Date(now.getTime() + (7 * 60 * 60 * 1000));
+};
+
 export default function App() {
   const [leagues, setLeagues] = useState<League[]>(LEAGUES);
   const [bets, setBets] = useState<SelectedBet[]>([]);
@@ -173,27 +169,40 @@ export default function App() {
   const [isSlipOpen, setIsSlipOpen] = useState(false);
   const [isDesktopSlipOpen, setIsDesktopSlipOpen] = useState(true);
   const [stake, setStake] = useState<string>("100");
+  const [notifiedMatches, setNotifiedMatches] = useState<Set<string>>(new Set());
+  const [hasNewFinishedBets, setHasNewFinishedBets] = useState(false);
+  const [activeTab, setActiveTab] = useState<'current' | 'history'>('current');
   const [tickerText, setTickerText] = useState("");
   const [dateFilter, setDateFilter] = useState<string>("ทั้งหมด");
   const [statusFilter, setStatusFilter] = useState<string>("ทั้งหมด");
   const [selectedMatchDetails, setSelectedMatchDetails] = useState<Match | null>(null);
 
-  const [lastUpdated, setLastUpdated] = useState<string>(new Date().toLocaleTimeString('th-TH'));
+  const [lastUpdated, setLastUpdated] = useState<string>(() => {
+    const thaiNow = getThaiDate();
+    return thaiNow.getUTCHours().toString().padStart(2, '0') + ':' + 
+           thaiNow.getUTCMinutes().toString().padStart(2, '0') + ':' + 
+           thaiNow.getUTCSeconds().toString().padStart(2, '0');
+  });
 
-  // Helper functions for date filtering
+  // Helper functions for date filtering (Using Thailand time UTC+7)
   const getTodayDateStr = () => {
-    const today = new Date();
-    return `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
+    const today = getThaiDate();
+    return `${today.getUTCFullYear()}${String(today.getUTCMonth() + 1).padStart(2, '0')}${String(today.getUTCDate()).padStart(2, '0')}`;
   };
 
   const getTomorrowDateStr = () => {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    return `${tomorrow.getFullYear()}${String(tomorrow.getMonth() + 1).padStart(2, '0')}${String(tomorrow.getDate()).padStart(2, '0')}`;
+    const tomorrow = new Date(getThaiDate().getTime() + (24 * 60 * 60 * 1000));
+    return `${tomorrow.getUTCFullYear()}${String(tomorrow.getUTCMonth() + 1).padStart(2, '0')}${String(tomorrow.getUTCDate()).padStart(2, '0')}`;
+  };
+
+  const getYesterdayDateStr = () => {
+    const yesterday = new Date(getThaiDate().getTime() - (24 * 60 * 60 * 1000));
+    return `${yesterday.getUTCFullYear()}${String(yesterday.getUTCMonth() + 1).padStart(2, '0')}${String(yesterday.getUTCDate()).padStart(2, '0')}`;
   };
 
   const todayStr = getTodayDateStr();
   const tomorrowStr = getTomorrowDateStr();
+  const yesterdayStr = getYesterdayDateStr();
 
   // Filter leagues and matches based on selected filters
   const filteredLeagues = leagues.map(league => {
@@ -207,6 +216,8 @@ export default function App() {
         passDate = matchDate === todayStr;
       } else if (dateFilter === "พรุ่งนี้") {
         passDate = matchDate === tomorrowStr;
+      } else if (dateFilter === "เมื่อวาน") {
+        passDate = matchDate === yesterdayStr;
       }
 
       // Status Filter Logic
@@ -291,7 +302,12 @@ export default function App() {
         try {
           const message = JSON.parse(event.data);
           if (message.type === 'INIT' || message.type === 'UPDATE' || message.type === 'API_LEAGUES') {
-            setLastUpdated(new Date().toLocaleTimeString('th-TH'));
+            setLastUpdated(() => {
+              const thaiNow = getThaiDate();
+              return thaiNow.getUTCHours().toString().padStart(2, '0') + ':' + 
+                     thaiNow.getUTCMinutes().toString().padStart(2, '0') + ':' + 
+                     thaiNow.getUTCSeconds().toString().padStart(2, '0');
+            });
           }
           
           if (message.type === 'INIT' || message.type === 'UPDATE') {
@@ -357,6 +373,51 @@ export default function App() {
     };
   }, []);
 
+  // Notification for finished matches in bets
+  useEffect(() => {
+    const finishedMatchesInBets: Match[] = [];
+    
+    betHistory.forEach(item => {
+      if (item.status === 'pending') {
+        item.bets.forEach((bet: SelectedBet) => {
+          // Find match in leagues
+          let matchInLeagues: Match | null = null;
+          for (const league of leagues) {
+            const m = league.matches.find(m => m.id === bet.matchId);
+            if (m) {
+              matchInLeagues = m;
+              break;
+            }
+          }
+          
+          if (matchInLeagues && matchInLeagues.isFinished && !notifiedMatches.has(matchInLeagues.id)) {
+            finishedMatchesInBets.push(matchInLeagues);
+          }
+        });
+      }
+    });
+
+    if (finishedMatchesInBets.length > 0) {
+      setHasNewFinishedBets(true);
+      finishedMatchesInBets.forEach(match => {
+        toast(`การแข่งขันจบแล้ว!`, {
+          description: `${match.home} ${match.score} ${match.away}`,
+          icon: <Bell className="text-yellow-500" size={18} />,
+          duration: 5000,
+          action: {
+            label: 'ดูประวัติ',
+            onClick: () => setActiveTab('history')
+          }
+        });
+        setNotifiedMatches(prev => {
+          const next = new Set(prev);
+          next.add(match.id);
+          return next;
+        });
+      });
+    }
+  }, [leagues, betHistory, notifiedMatches]);
+
   const handleBetClick = (match: Match, type: BetType, odds: number, selection: string, market: string) => {
     setBets(prev => {
       // Remove existing bet for this match if any
@@ -391,6 +452,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen pb-32 md:pb-0 relative">
+      <Toaster position="top-right" richColors closeButton />
       <div className="scanlines"></div>
       
       {/* Header */}
@@ -407,7 +469,10 @@ export default function App() {
           
           <div className="hidden md:flex items-center gap-4 text-sm font-mono text-slate-400">
             <div className="flex items-center gap-1 text-xs text-slate-500 italic">อัพเดตล่าสุด: {lastUpdated}</div>
-            <div className="flex items-center gap-1"><Clock size={16} /> {new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}</div>
+            <div className="flex items-center gap-1"><Clock size={16} /> {(() => {
+              const d = getThaiDate();
+              return d.getUTCHours().toString().padStart(2, '0') + ':' + d.getUTCMinutes().toString().padStart(2, '0');
+            })()}</div>
             <div className="px-3 py-1 bg-slate-800 rounded text-green-400 border border-slate-700">เครดิต: 10,000 ฿</div>
             <button 
               onClick={() => setIsDesktopSlipOpen(!isDesktopSlipOpen)}
@@ -445,21 +510,28 @@ export default function App() {
           
           {/* Filters */}
           <div className="space-y-3">
-            <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide snap-x">
+            <div className="flex flex-wrap gap-2 items-center">
               <span className="text-slate-400 text-sm py-2 px-2 shrink-0">วันที่:</span>
-              {['ทั้งหมด', 'วันนี้', 'พรุ่งนี้'].map((filter) => (
-                <button 
-                  key={filter}
-                  onClick={() => setDateFilter(filter)}
-                  className={`px-4 py-1.5 text-sm rounded-full font-medium whitespace-nowrap transition-all snap-start ${
-                    dateFilter === filter 
-                      ? 'bg-red-600 text-white shadow-[0_0_10px_rgba(220,38,38,0.5)]' 
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              {["ทั้งหมด", "เมื่อวาน", "วันนี้", "พรุ่งนี้"].map((date) => (
+                <button
+                  key={date}
+                  onClick={() => setDateFilter(date)}
+                  className={`px-4 py-1.5 rounded-full text-sm font-bold transition-all ${
+                    dateFilter === date 
+                      ? "bg-red-600 text-white shadow-[0_0_10px_rgba(220,38,38,0.5)]" 
+                      : "bg-slate-800 text-slate-400 hover:bg-slate-700"
                   }`}
                 >
-                  {filter}
+                  {date}
                 </button>
               ))}
+              <button 
+                onClick={() => window.location.reload()}
+                className="ml-auto p-2 bg-slate-800 text-slate-400 rounded-full hover:bg-slate-700 transition-colors"
+                title="รีเฟรชข้อมูล"
+              >
+                <Activity size={16} />
+              </button>
             </div>
             
             <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide snap-x">
@@ -489,7 +561,16 @@ export default function App() {
             filteredLeagues.map(league => (
               <div key={league.id} className="space-y-3">
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-700">
-                  <span className="text-xl">{league.country}</span>
+                  {league.logo ? (
+                    <img 
+                      src={league.logo} 
+                      alt={league.name} 
+                      className="w-6 h-6 object-contain" 
+                      referrerPolicy="no-referrer" 
+                    />
+                  ) : (
+                    <span className="text-xl">{league.country}</span>
+                  )}
                   <h2 className="text-lg font-semibold text-yellow-400">{league.name}</h2>
                 </div>
 
@@ -517,24 +598,30 @@ export default function App() {
                             {match.isFinished ? (
                               <span className="text-slate-500 font-bold bg-slate-800 px-2 py-0.5 rounded text-xs w-fit">FT</span>
                             ) : match.isLive ? (
-                              <div className="flex flex-col gap-0.5">
-                                <div className="flex items-center gap-1.5">
-                                  <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse shadow-[0_0_5px_rgba(239,68,68,0.8)]"></div>
-                                  <span className="text-red-500 font-bold text-xs">LIVE</span>
+                              <div className="flex flex-col gap-1">
+                                <div className="flex flex-col mb-0.5">
+                                  <span className="text-[10px] font-bold text-slate-500 leading-none">{match.time}</span>
+                                  {match.date && (
+                                    <span className="text-[8px] text-slate-600 leading-none">
+                                      {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
+                                    </span>
+                                  )}
                                 </div>
-                                {match.minute !== 'LIVE' && match.minute !== '' && (
-                                  <span className="text-red-400 text-sm font-bold ml-3.5 italic">
-                                    {match.minute !== undefined && match.minute !== null && !String(match.minute).includes("'") && !['HT', 'FT', 'จบ', 'LIVE'].some(term => String(match.minute).toUpperCase().includes(term)) ? `${match.minute}'` : match.minute}
+                                <div className="flex items-center gap-1.5">
+                                  <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]"></div>
+                                  <span className="text-red-500 font-bold text-xs tracking-wider">LIVE</span>
+                                  <TickingMatchMinute minute={match.minute} time={match.time} isLive={match.isLive} />
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col">
+                                <span className="text-xs font-bold text-slate-300">{match.time}</span>
+                                {match.date && (
+                                  <span className="text-[9px] text-slate-500 leading-tight">
+                                    {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
                                   </span>
                                 )}
                               </div>
-                            ) : (
-                              <span className="text-sm">{match.time}</span>
-                            )}
-                            {match.date && match.date !== todayStr && (
-                              <span className="text-[10px] text-slate-500">
-                                {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
-                              </span>
                             )}
                           </div>
                           {(match.isLive || match.isFinished) && <LiveScoreDisplay score={match.score || ''} className="md:hidden font-bold text-white text-lg" />}
@@ -551,7 +638,7 @@ export default function App() {
                               />
                               <span className={`font-medium ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>{match.home}</span>
                             </div>
-                            {(match.isLive || match.isFinished) && <LiveScoreDisplay score={match.score?.split('-')[0]?.trim() || ''} className="hidden md:block font-mono font-bold text-lg text-yellow-400" />}
+                            {(match.isLive || match.isFinished) && <LiveScoreDisplay score={match.score === 'VS' ? '' : (match.score?.split('-')[0]?.trim() || '')} className="hidden md:block font-mono font-bold text-lg text-yellow-400" />}
                           </div>
                           <div className="flex justify-between items-center">
                             <div className="flex items-center gap-2">
@@ -563,8 +650,13 @@ export default function App() {
                               />
                               <span className={`font-medium ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>{match.away}</span>
                             </div>
-                            {(match.isLive || match.isFinished) && <LiveScoreDisplay score={match.score?.split('-')[1]?.trim() || ''} className="hidden md:block font-mono font-bold text-lg text-yellow-400" />}
+                            {(match.isLive || match.isFinished) && <LiveScoreDisplay score={match.score === 'VS' ? '' : (match.score?.split('-')[1]?.trim() || '')} className="hidden md:block font-mono font-bold text-lg text-yellow-400" />}
                           </div>
+                          {match.prediction && (
+                            <div className="text-[10px] text-yellow-500 font-bold flex items-center gap-1 mt-1">
+                              <Trophy size={10} /> {match.prediction}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -677,6 +769,11 @@ export default function App() {
                   potentialWin={potentialWin} 
                   betHistory={betHistory}
                   setBetHistory={setBetHistory}
+                  activeTab={activeTab}
+                  setActiveTab={setActiveTab}
+                  hasNewFinishedBets={hasNewFinishedBets}
+                  setHasNewFinishedBets={setHasNewFinishedBets}
+                  notifiedMatches={notifiedMatches}
                 />
               </div>
             </motion.div>
@@ -742,6 +839,11 @@ export default function App() {
                   potentialWin={potentialWin} 
                   betHistory={betHistory}
                   setBetHistory={setBetHistory}
+                  activeTab={activeTab}
+                  setActiveTab={setActiveTab}
+                  hasNewFinishedBets={hasNewFinishedBets}
+                  setHasNewFinishedBets={setHasNewFinishedBets}
+                  notifiedMatches={notifiedMatches}
                 />
               </div>
             </motion.div>
@@ -763,21 +865,56 @@ export default function App() {
 }
 
 // --- BetSlip Component ---
-function BetSlip({ bets, removeBet, clearAllBets, stake, setStake, totalOdds, potentialWin, betHistory, setBetHistory }: any) {
+function BetSlip({ 
+  bets, 
+  removeBet, 
+  clearAllBets, 
+  stake, 
+  setStake, 
+  totalOdds, 
+  potentialWin, 
+  betHistory, 
+  setBetHistory,
+  activeTab,
+  setActiveTab,
+  hasNewFinishedBets,
+  setHasNewFinishedBets,
+  notifiedMatches
+}: any) {
   const [showSuccess, setShowSuccess] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [activeTab, setActiveTab] = useState<'current' | 'history'>('current');
   const [selectedHistory, setSelectedHistory] = useState<BetHistoryItem | null>(null);
   const [isBetsCollapsed, setIsBetsCollapsed] = useState(false);
+
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'win' | 'loss' | 'pending'>('all');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  const filteredHistory = betHistory.filter((item: BetHistoryItem) => {
+    const matchesStatus = historyFilter === 'all' || item.status === historyFilter;
+    
+    // Parse date from "DD/MM/YYYY HH:mm:ss" to "YYYY-MM-DD" for comparison
+    const dateParts = item.date.split(' ')[0].split('/');
+    const itemDate = new Date(`${dateParts[2]}-${dateParts[1]}-${dateParts[0]}`);
+    
+    const matchesStartDate = !startDate || itemDate >= new Date(startDate);
+    const matchesEndDate = !endDate || itemDate <= new Date(endDate);
+    
+    return matchesStatus && matchesStartDate && matchesEndDate;
+  });
 
   const handleSubmit = () => {
     const newHistoryItem: BetHistoryItem = {
       id: Math.random().toString(36).substr(2, 9),
-      date: new Date().toLocaleDateString('th-TH') + ' ' + new Date().toLocaleTimeString('th-TH'),
+      date: (() => {
+        const d = getThaiDate();
+        return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
+      })(),
       bets: [...bets],
       stake,
       totalOdds,
-      potentialWin
+      potentialWin,
+      status: 'pending'
     };
     
     setBetHistory([newHistoryItem, ...betHistory]);
@@ -888,7 +1025,10 @@ function BetSlip({ bets, removeBet, clearAllBets, stake, setStake, totalOdds, po
         <div className="text-center border-b-2 border-dashed border-slate-400 pb-4 mb-4 shrink-0">
           <h3 className="text-xl font-bold tracking-widest uppercase">ใบเสร็จรับเงิน</h3>
           <p className="text-xs text-slate-600 mt-1">STAR SOCCER BETTING</p>
-          <p className="text-xs text-slate-600">{new Date().toLocaleDateString('th-TH')} {new Date().toLocaleTimeString('th-TH')}</p>
+          <p className="text-xs text-slate-600">{(() => {
+            const d = getThaiDate();
+            return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
+          })()}</p>
         </div>
 
         {/* Tabs */}
@@ -900,10 +1040,13 @@ function BetSlip({ bets, removeBet, clearAllBets, stake, setStake, totalOdds, po
             บิลปัจจุบัน
           </button>
           <button 
-            onClick={() => { setActiveTab('history'); setSelectedHistory(null); }} 
-            className={`flex-1 py-1.5 text-sm font-bold rounded border border-slate-400 transition-colors ${activeTab === 'history' ? 'bg-slate-800 text-white' : 'bg-transparent text-slate-700 hover:bg-slate-200'}`}
+            onClick={() => { setActiveTab('history'); setSelectedHistory(null); setHasNewFinishedBets(false); }} 
+            className={`flex-1 py-1.5 text-sm font-bold rounded border border-slate-400 transition-colors relative ${activeTab === 'history' ? 'bg-slate-800 text-white' : 'bg-transparent text-slate-700 hover:bg-slate-200'}`}
           >
             ประวัติ ({betHistory?.length || 0})
+            {hasNewFinishedBets && (
+              <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-600 rounded-full border-2 border-[#fef08a] animate-pulse shadow-sm"></span>
+            )}
           </button>
         </div>
 
@@ -1044,7 +1187,48 @@ function BetSlip({ bets, removeBet, clearAllBets, stake, setStake, totalOdds, po
             </div>
           ) : (
             <div className="space-y-3">
-              {(!betHistory || betHistory.length === 0) ? (
+              {/* History Filters */}
+              {!selectedHistory && (
+                <div className="space-y-2 mb-4 bg-white/40 p-2 rounded border border-slate-300">
+                  <div className="flex gap-1 overflow-x-auto pb-1 scrollbar-hide">
+                    {(['all', 'pending', 'win', 'loss'] as const).map((f) => (
+                      <button
+                        key={f}
+                        onClick={() => setHistoryFilter(f)}
+                        className={`px-2 py-1 text-[10px] font-bold rounded uppercase transition-colors border ${
+                          historyFilter === f 
+                            ? 'bg-slate-800 text-white border-slate-800' 
+                            : 'bg-white/50 text-slate-600 border-slate-300 hover:bg-white'
+                        }`}
+                      >
+                        {f === 'all' ? 'ทั้งหมด' : f === 'pending' ? 'รอผล' : f === 'win' ? 'ชนะ' : 'แพ้'}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase">เริ่ม</label>
+                      <input 
+                        type="date" 
+                        value={startDate}
+                        onChange={(e) => setStartDate(e.target.value)}
+                        className="w-full text-[10px] bg-white/80 border border-slate-300 rounded px-1 py-0.5 focus:outline-none focus:border-slate-500"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[9px] font-bold text-slate-500 uppercase">สิ้นสุด</label>
+                      <input 
+                        type="date" 
+                        value={endDate}
+                        onChange={(e) => setEndDate(e.target.value)}
+                        className="w-full text-[10px] bg-white/80 border border-slate-300 rounded px-1 py-0.5 focus:outline-none focus:border-slate-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {(!filteredHistory || filteredHistory.length === 0) ? (
                 <div className="py-12 text-center text-slate-500 flex flex-col items-center justify-center h-full">
                   <div className="relative mb-4">
                     <div className="bg-slate-200 p-4 rounded-full relative z-10 border-2 border-slate-300">
@@ -1054,29 +1238,45 @@ function BetSlip({ bets, removeBet, clearAllBets, stake, setStake, totalOdds, po
                       <Search size={16} className="text-slate-500" />
                     </div>
                   </div>
-                  <h4 className="font-bold text-slate-700 text-lg mb-1">ยังไม่มีประวัติการเดิมพัน</h4>
+                  <h4 className="font-bold text-slate-700 text-lg mb-1">ไม่พบประวัติการเดิมพัน</h4>
                   <p className="text-xs text-slate-500 max-w-[200px] leading-relaxed">
-                    บิลที่คุณส่งแล้วจะมาแสดงอยู่ที่นี่
+                    ลองปรับเปลี่ยนตัวกรองเพื่อค้นหาบิลของคุณ
                   </p>
                 </div>
               ) : (
-                betHistory.map((item: BetHistoryItem) => (
+                filteredHistory.map((item: BetHistoryItem) => (
                   <div 
                     key={item.id} 
                     onClick={() => setSelectedHistory(item)}
-                    className="bg-white/60 p-3 rounded border border-slate-400 cursor-pointer hover:bg-white transition-colors"
+                    className="bg-white/60 p-3 rounded border border-slate-400 cursor-pointer hover:bg-white transition-colors relative overflow-hidden"
                   >
+                    {/* Status Ribbon */}
+                    <div className={`absolute top-0 right-0 px-2 py-0.5 text-[8px] font-bold uppercase text-white ${
+                      item.status === 'win' ? 'bg-green-600' : item.status === 'loss' ? 'bg-red-600' : 'bg-blue-600'
+                    }`}>
+                      {item.status === 'win' ? 'ชนะ' : item.status === 'loss' ? 'แพ้' : 'รอผล'}
+                    </div>
+
                     <div className="flex justify-between text-xs text-slate-500 mb-1">
                       <span>{item.date}</span>
-                      <span>#{item.id}</span>
+                      <span className="mr-12">#{item.id}</span>
                     </div>
                     <div className="flex justify-between items-center mb-2">
-                      <span className="font-bold text-sm">สเต็ป {item.bets.length}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-sm">สเต็ป {item.bets.length}</span>
+                        {item.bets.some(b => notifiedMatches.has(b.matchId)) && item.status === 'pending' && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[8px] font-bold bg-yellow-400 text-slate-900 animate-pulse">
+                            อัพเดต
+                          </span>
+                        )}
+                      </div>
                       <span className="font-bold text-green-700">@{item.totalOdds}</span>
                     </div>
                     <div className="flex justify-between items-center text-sm">
                       <span className="text-slate-600">เดิมพัน: <span className="font-bold text-slate-900">{item.stake}</span></span>
-                      <span className="text-red-600 font-bold">ชนะ: {item.potentialWin}</span>
+                      <span className={`${item.status === 'win' ? 'text-green-600' : 'text-red-600'} font-bold`}>
+                        {item.status === 'win' ? `ได้: ${item.potentialWin}` : `ชนะ: ${item.potentialWin}`}
+                      </span>
                     </div>
                   </div>
                 ))
@@ -1163,11 +1363,11 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
     setLoadingNews(true);
     const timer = setTimeout(() => {
       setNewsData({
-        homeNews: `${match.home} comes into this match with high confidence. Their key playmaker is fully fit after a minor knock last week. The manager is expected to stick with the 4-3-3 formation that has brought them recent success.`,
-        awayNews: `${match.away} is facing some injury concerns in defense. Their starting center-back is doubtful, which might force a tactical reshuffle. They will likely rely on counter-attacks to exploit the spaces.`,
-        headToHead: `In their last 5 encounters, ${match.home} has won 3 times, ${match.away} has won once, and there has been 1 draw. The last meeting ended in a thrilling 2-2 draw.`,
-        homeFormAnalysis: `Strong home record with 4 wins in the last 5 matches. Attack is firing on all cylinders, averaging 2.5 goals per game.`,
-        awayFormAnalysis: `Struggling on the road recently. They have conceded first in 4 of their last 5 away fixtures, making it difficult to secure points.`
+        homeNews: `${match.home} ลงสนามนัดนี้ด้วยความมั่นใจเต็มเปี่ยม เพลย์เมกเกอร์ตัวเก่งฟิตสมบูรณ์หลังหายจากอาการบาดเจ็บเล็กน้อยเมื่อสัปดาห์ก่อน คาดว่าผู้จัดการทีมจะใช้ระบบ 4-3-3 ที่ทำผลงานได้ดีในช่วงหลัง`,
+        awayNews: `${match.away} กำลังประสบปัญหาผู้เล่นบาดเจ็บในแนวรับ โดยเฉพาะเซนเตอร์แบ็คตัวจริงที่ยังต้องเช็คฟิต ซึ่งอาจทำให้ต้องปรับแท็กติกใหม่ และน่าจะเน้นการโต้กลับเร็วเพื่อหาช่องว่างในแนวรับคู่แข่ง`,
+        headToHead: `จากการพบกัน 5 นัดหลังสุด ${match.home} ชนะ 3 ครั้ง ${match.away} ชนะ 1 ครั้ง และเสมอกัน 1 ครั้ง โดยการเจอกันครั้งล่าสุดจบลงด้วยผลเสมอ 2-2 อย่างสุดมันส์`,
+        homeFormAnalysis: `ผลงานในบ้านแข็งแกร่งมาก ชนะ 4 จาก 5 นัดหลังสุด เกมรุกกำลังท็อปฟอร์ม ยิงเฉลี่ย 2.5 ประตูต่อเกม`,
+        awayFormAnalysis: `ฟอร์มนอกบ้านช่วงหลังไม่ค่อยดีนัก เสียประตูก่อนถึง 4 จาก 5 นัดเยือนล่าสุด ทำให้ยากต่อการเก็บแต้มกลับออกไป`
       });
       setLoadingNews(false);
     }, 800);
@@ -1191,34 +1391,38 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
   };
 
   const renderFormIcon = (result: string, isLast: boolean) => {
-    const baseClasses = "w-6 h-6 flex items-center justify-center text-white rounded-full shadow-md border-2 group-hover:scale-110 transition-transform relative z-10";
-    let icon, colorClasses, title;
+    const baseClasses = "w-7 h-7 flex items-center justify-center text-white rounded shadow-lg border-b-2 transition-all duration-200 hover:-translate-y-0.5 relative z-10 font-black text-[10px]";
+    let icon, colorClasses, title, label;
     
     switch(result) {
       case 'W':
-        icon = <Check size={14} strokeWidth={3} />;
-        colorClasses = "bg-green-500 border-green-600";
+        icon = <Check size={12} strokeWidth={4} />;
+        colorClasses = "bg-emerald-500 border-emerald-700 shadow-emerald-900/20";
         title = "ชนะ (Win)";
+        label = "W";
         break;
       case 'D':
-        icon = <Minus size={14} strokeWidth={3} />;
-        colorClasses = "bg-slate-500 border-slate-600";
+        icon = <Minus size={12} strokeWidth={4} />;
+        colorClasses = "bg-amber-500 border-amber-700 shadow-amber-900/20";
         title = "เสมอ (Draw)";
+        label = "D";
         break;
       case 'L':
-        icon = <X size={14} strokeWidth={3} />;
-        colorClasses = "bg-red-500 border-red-600";
+        icon = <X size={12} strokeWidth={4} />;
+        colorClasses = "bg-rose-500 border-rose-700 shadow-rose-900/20";
         title = "แพ้ (Loss)";
+        label = "L";
         break;
       default: return null;
     }
 
     return (
       <div className="group relative flex items-center cursor-help" title={title}>
-        <span className={`${baseClasses} ${colorClasses}`}>
+        <div className={`${baseClasses} ${colorClasses} flex flex-col items-center justify-center`}>
           {icon}
-        </span>
-        {!isLast && <div className="w-2 h-0.5 bg-slate-600 -ml-0.5 relative z-0"></div>}
+          <span className="leading-none mt-0.5">{label}</span>
+        </div>
+        {!isLast && <div className="w-1 h-0.5 bg-slate-700 mx-0.5 opacity-20"></div>}
       </div>
     );
   };
@@ -1253,7 +1457,8 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
                 className="w-16 h-16 rounded-full shadow-lg mb-3 border-2 border-slate-700"
                 referrerPolicy="no-referrer"
               />
-              <div className={`text-2xl font-bold mb-2 ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>{match.home}</div>
+              <div className={`text-2xl font-bold mb-3 ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>{match.home}</div>
+              <div className="text-[10px] text-slate-500 uppercase font-bold mb-2 tracking-widest">ฟอร์ม 5 นัดหลังสุด</div>
               <div className="flex justify-center items-center">
                 {form.home.map((f, i) => <React.Fragment key={i}>{renderFormIcon(f, i === form.home.length - 1)}</React.Fragment>)}
               </div>
@@ -1264,7 +1469,32 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
                 <LiveScoreDisplay score={match.score || 'VS'} />
               </div>
               <div className="text-xs text-slate-400 font-mono">
-                {match.isFinished ? 'FT' : match.isLive ? <LiveScoreDisplay score={match.minute || ''} /> : match.time}
+                {match.isFinished ? 'FT' : match.isLive ? (
+                  <div className="flex flex-col items-center gap-1">
+                    <div className="flex flex-col items-center mb-0.5">
+                      <span className="text-[10px] font-bold text-slate-500 leading-none">{match.time}</span>
+                      {match.date && (
+                        <span className="text-[8px] text-slate-600 leading-none">
+                          {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <div className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse shadow-[0_0_5px_rgba(239,68,68,0.8)]"></div>
+                      <span className="text-red-500 font-bold text-[10px] tracking-wider uppercase">LIVE</span>
+                      <TickingMatchMinute minute={match.minute} time={match.time} isLive={match.isLive} />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center">
+                    <span className="text-sm font-bold text-slate-300">{match.time}</span>
+                    {match.date && (
+                      <span className="text-[10px] text-slate-500">
+                        {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1275,36 +1505,50 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
                 className="w-16 h-16 rounded-full shadow-lg mb-3 border-2 border-slate-700"
                 referrerPolicy="no-referrer"
               />
-              <div className={`text-2xl font-bold mb-2 ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>{match.away}</div>
+              <div className={`text-2xl font-bold mb-3 ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>{match.away}</div>
+              <div className="text-[10px] text-slate-500 uppercase font-bold mb-2 tracking-widest">ฟอร์ม 5 นัดหลังสุด</div>
               <div className="flex justify-center items-center">
                 {form.away.map((f, i) => <React.Fragment key={i}>{renderFormIcon(f, i === form.away.length - 1)}</React.Fragment>)}
               </div>
             </div>
           </div>
 
+          {/* Prediction */}
+          {match.prediction && (
+            <div className="mb-8 p-4 bg-yellow-400/10 border border-yellow-400/30 rounded-xl">
+              <div className="flex items-center gap-2 mb-2">
+                <Trophy className="w-5 h-5 text-yellow-400" />
+                <h4 className="text-sm font-bold text-yellow-400 uppercase tracking-wider">ทีเด็ด / บทวิเคราะห์</h4>
+              </div>
+              <p className="text-slate-200 text-lg font-medium leading-relaxed">
+                {match.prediction}
+              </p>
+            </div>
+          )}
+
           {/* Stats */}
           <div className="space-y-6 mb-8">
-            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800 pb-2">Match Stats</h4>
+            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800 pb-2">สถิติการแข่งขัน</h4>
             
-            <StatBar label="Possession %" home={stats.possession[0]} away={stats.possession[1]} />
-            <StatBar label="Shots" home={stats.shots[0]} away={stats.shots[1]} />
-            <StatBar label="Shots on Target" home={stats.shotsOnTarget[0]} away={stats.shotsOnTarget[1]} />
-            <StatBar label="Corners" home={stats.corners[0]} away={stats.corners[1]} />
-            <StatBar label="Yellow Cards" home={stats.yellowCards[0]} away={stats.yellowCards[1]} reverseColors />
-            <StatBar label="Red Cards" home={stats.redCards[0]} away={stats.redCards[1]} reverseColors />
+            <StatBar label="การครองบอล %" home={stats.possession[0]} away={stats.possession[1]} />
+            <StatBar label="โอกาสยิง" home={stats.shots[0]} away={stats.shots[1]} />
+            <StatBar label="ยิงเข้ากรอบ" home={stats.shotsOnTarget[0]} away={stats.shotsOnTarget[1]} />
+            <StatBar label="เตะมุม" home={stats.corners[0]} away={stats.corners[1]} />
+            <StatBar label="ใบเหลือง" home={stats.yellowCards[0]} away={stats.yellowCards[1]} reverseColors />
+            <StatBar label="ใบแดง" home={stats.redCards[0]} away={stats.redCards[1]} reverseColors />
           </div>
 
           {/* Team News & Form Analysis */}
           <div className="space-y-6">
             <h4 className="text-sm font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800 pb-2 flex items-center gap-2">
               <Newspaper size={16} />
-              Team News & Form Analysis
+              ข่าวทีมและวิเคราะห์ฟอร์ม
             </h4>
 
             {loadingNews ? (
               <div className="flex flex-col items-center justify-center py-8 text-slate-500">
                 <div className="w-8 h-8 border-4 border-slate-600 border-t-red-500 rounded-full animate-spin mb-4"></div>
-                <p className="text-sm">Fetching latest news and analysis...</p>
+                <p className="text-sm">กำลังดึงข้อมูลข่าวสารและบทวิเคราะห์ล่าสุด...</p>
               </div>
             ) : (
               <div className="space-y-6">
@@ -1312,12 +1556,12 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
                   <div className="bg-slate-800/50 p-4 rounded-lg border border-slate-700">
                     <h5 className="font-bold text-white mb-2 flex items-center gap-2">
                       <div className="w-2 h-2 rounded-full bg-green-500"></div>
-                      {match.home} News
+                      ข่าวสาร {match.home}
                     </h5>
                     <p className="text-sm text-slate-300 leading-relaxed">{newsData.homeNews}</p>
                     
                     <div className="mt-4 pt-4 border-t border-slate-700/50">
-                      <h6 className="text-xs font-bold text-slate-400 uppercase mb-1">Recent Form</h6>
+                      <h6 className="text-xs font-bold text-slate-400 uppercase mb-1">ฟอร์มล่าสุด</h6>
                       <p className="text-sm text-slate-300">{newsData.homeFormAnalysis}</p>
                     </div>
                   </div>
@@ -1325,12 +1569,12 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
                   <div className="bg-slate-800/50 p-4 rounded-lg border border-slate-700">
                     <h5 className="font-bold text-white mb-2 flex items-center gap-2">
                       <div className="w-2 h-2 rounded-full bg-blue-500"></div>
-                      {match.away} News
+                      ข่าวสาร {match.away}
                     </h5>
                     <p className="text-sm text-slate-300 leading-relaxed">{newsData.awayNews}</p>
                     
                     <div className="mt-4 pt-4 border-t border-slate-700/50">
-                      <h6 className="text-xs font-bold text-slate-400 uppercase mb-1">Recent Form</h6>
+                      <h6 className="text-xs font-bold text-slate-400 uppercase mb-1">ฟอร์มล่าสุด</h6>
                       <p className="text-sm text-slate-300">{newsData.awayFormAnalysis}</p>
                     </div>
                   </div>
@@ -1339,7 +1583,7 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
                 <div className="bg-slate-800/50 p-4 rounded-lg border border-slate-700">
                   <h5 className="font-bold text-white mb-2 flex items-center gap-2">
                     <Activity size={16} className="text-yellow-500" />
-                    Head-to-Head Analysis
+                    วิเคราะห์สถิติการพบกัน (H2H)
                   </h5>
                   <p className="text-sm text-slate-300 leading-relaxed">{newsData.headToHead}</p>
                 </div>
