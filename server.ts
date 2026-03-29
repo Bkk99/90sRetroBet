@@ -43,7 +43,7 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
                 leagueLogo = 'https://goal7.co' + leagueLogo;
               }
 
-              leagueName = leagueName.replace('บ้านผลบอล โปรแกรมบอล ราคาบอล ', '');
+              leagueName = leagueName.replace('บ้านผลบอล โปรแกรมบอล ราคาบอล ', '').trim();
               const leagueId = `goal7-${leagueName.replace(/\s+/g, '-').toLowerCase()}-${dateLabel}`;
               currentLeague = {
                 id: leagueId,
@@ -317,6 +317,11 @@ async function startServer() {
         } else {
           // Merge matches
           const existing = uniqueLeaguesMap.get(l.id);
+          if (!existing.logo || existing.logo.includes('blank') || existing.logo === '') {
+            if (l.logo && !l.logo.includes('blank') && l.logo !== '') {
+              existing.logo = l.logo;
+            }
+          }
           l.matches.forEach((m: any) => {
             if (!existing.matches.find((em: any) => em.id === m.id)) {
               existing.matches.push(m);
@@ -484,7 +489,7 @@ async function startServer() {
     }
   };
 
-  const broadcast = (payload: any) => {
+  function broadcast(payload: any) {
     const message = JSON.stringify(payload);
     wss.clients.forEach((client) => {
       if (client.readyState === WebSocket.OPEN) {
