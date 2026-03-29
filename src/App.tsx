@@ -1,10 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell } from 'lucide-react';
+import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, LogOut, Eye, EyeOff } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 
 // --- Types ---
 type BetType = 'home' | 'away' | 'over' | 'under';
+
+interface User {
+  id: number;
+  phone: string;
+  line_id: string | null;
+  credit: number;
+  role: string;
+}
 
 interface Match {
   id: string;
@@ -194,6 +202,10 @@ export default function App() {
   const [dateFilter, setDateFilter] = useState<string>("ทั้งหมด");
   const [statusFilter, setStatusFilter] = useState<string>("ทั้งหมด");
   const [selectedMatchDetails, setSelectedMatchDetails] = useState<Match | null>(null);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [currentView, setCurrentView] = useState<'main' | 'admin'>('main');
 
   const [lastUpdated, setLastUpdated] = useState<string>(() => {
     const thaiNow = getThaiDate();
@@ -491,7 +503,34 @@ export default function App() {
               const d = getThaiDate();
               return d.getUTCHours().toString().padStart(2, '0') + ':' + d.getUTCMinutes().toString().padStart(2, '0');
             })()}</div>
-            <div className="px-3 py-1 bg-slate-800 rounded text-green-400 border border-slate-700">เครดิต: 10,000 ฿</div>
+            
+            {currentUser !== null ? (
+              <>
+                <div className="px-3 py-1 bg-slate-800 rounded text-green-400 border border-slate-700 font-bold">เครดิต: {currentUser.credit.toLocaleString()} ฿</div>
+                <div className="flex items-center gap-2 px-3 py-1 bg-slate-800 rounded border border-slate-700">
+                  <User size={16} className="text-slate-300" />
+                  <span className="text-slate-300 font-sans text-xs">{currentUser.phone}</span>
+                </div>
+                {currentUser.role === 'admin' && (
+                  <button onClick={() => setCurrentView('admin')} className="px-3 py-1 bg-blue-600 text-white rounded font-bold text-xs hover:bg-blue-700">
+                    จัดการระบบ
+                  </button>
+                )}
+                <button onClick={() => setCurrentUser(null)} className="p-1.5 text-slate-400 hover:text-red-500 transition-colors" title="ออกจากระบบ">
+                  <LogOut size={16} />
+                </button>
+              </>
+            ) : (
+              <div className="flex items-center gap-2 font-sans">
+                <button onClick={() => { setAuthMode('login'); setShowAuthModal(true); }} className="px-4 py-1.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-colors font-bold text-xs">
+                  เข้าสู่ระบบ
+                </button>
+                <button onClick={() => { setAuthMode('register'); setShowAuthModal(true); }} className="px-4 py-1.5 rounded bg-red-600 text-white hover:bg-red-700 transition-colors font-bold text-xs shadow-[0_0_10px_rgba(220,38,38,0.3)]">
+                  สมัครสมาชิก
+                </button>
+              </div>
+            )}
+
             <button 
               onClick={() => setIsDesktopSlipOpen(!isDesktopSlipOpen)}
               className={`flex items-center gap-2 px-3 py-1.5 rounded transition-colors ${isDesktopSlipOpen ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
@@ -522,9 +561,12 @@ export default function App() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-6 flex">
-        {/* Left Content - Matches */}
-        <div className="flex-1 space-y-8 min-w-0">
+      {currentView === 'admin' && currentUser ? (
+        <AdminPanel onBack={() => setCurrentView('main')} currentUser={currentUser} />
+      ) : (
+        <main className="max-w-7xl mx-auto px-4 py-6 flex pb-24 md:pb-6">
+          {/* Left Content - Matches */}
+          <div className="flex-1 space-y-8 min-w-0">
           
           {/* Filters */}
           <div className="space-y-3">
@@ -797,30 +839,7 @@ export default function App() {
           )}
         </AnimatePresence>
       </main>
-
-      {/* Mobile Bet Slip Toggle */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 p-4 bg-slate-900 border-t border-slate-800 flex justify-between items-center">
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Receipt className="text-slate-300" />
-            {bets.length > 0 && (
-              <span className="absolute -top-2 -right-2 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center font-bold">
-                {bets.length}
-              </span>
-            )}
-          </div>
-          <div>
-            <div className="text-sm text-slate-400">บิลสเต็ป</div>
-            <div className="font-mono text-green-400 font-bold">@ {bets.length > 0 ? totalOdds : '0.00'}</div>
-          </div>
-        </div>
-        <button 
-          onClick={() => setIsSlipOpen(true)}
-          className="px-6 py-2 bg-red-600 text-white rounded font-bold shadow-[0_0_10px_rgba(220,38,38,0.5)]"
-        >
-          เปิดบิล
-        </button>
-      </div>
+      )}
 
       {/* Mobile Bet Slip Modal */}
       <AnimatePresence>
@@ -831,14 +850,14 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsSlipOpen(false)}
-              className="md:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-50"
+              className="md:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
             />
             <motion.div 
               initial={{ y: "100%" }}
               animate={{ y: 0 }}
               exit={{ y: "100%" }}
               transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className="md:hidden fixed bottom-0 left-0 right-0 z-50 flex flex-col justify-end"
+              className="md:hidden fixed bottom-0 left-0 right-0 z-40 flex flex-col justify-end pb-16"
             >
               <div className="flex justify-end p-2 pointer-events-none">
                 <button onClick={() => setIsSlipOpen(false)} className="p-2 bg-slate-800 rounded-full text-white pointer-events-auto shadow-lg">
@@ -875,6 +894,393 @@ export default function App() {
             match={selectedMatchDetails} 
             onClose={() => setSelectedMatchDetails(null)} 
           />
+        )}
+      </AnimatePresence>
+
+      {/* Auth Modal */}
+      <AnimatePresence>
+        {showAuthModal && (
+          <AuthModal 
+            mode={authMode} 
+            setMode={setAuthMode} 
+            onClose={() => setShowAuthModal(false)}
+            onSuccess={(user) => {
+              setCurrentUser(user);
+              setShowAuthModal(false);
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-900 border-t border-slate-800 flex justify-around items-center pb-safe">
+        <button onClick={() => setCurrentView('main')} className={`flex flex-col items-center p-3 ${currentView === 'main' ? 'text-red-500' : 'text-slate-400'}`}>
+          <Home size={20} />
+          <span className="text-[10px] mt-1 font-bold">หน้าแรก</span>
+        </button>
+        <button onClick={() => setIsSlipOpen(true)} className="flex flex-col items-center p-3 text-slate-400 relative">
+          <Receipt size={20} />
+          {bets.length > 0 && (
+            <span className="absolute top-1 right-2 w-4 h-4 bg-red-500 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
+              {bets.length}
+            </span>
+          )}
+          <span className="text-[10px] mt-1 font-bold">บิลสเต็ป</span>
+        </button>
+        {currentUser !== null ? (
+          <>
+            <button className="flex flex-col items-center p-3 text-green-400">
+              <User size={20} />
+              <span className="text-[10px] mt-1 font-bold">{currentUser.credit.toLocaleString()} ฿</span>
+            </button>
+            <button onClick={() => setCurrentUser(null)} className="flex flex-col items-center p-3 text-slate-400 hover:text-red-500">
+              <LogOut size={20} />
+              <span className="text-[10px] mt-1 font-bold">ออกระบบ</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button onClick={() => { setAuthMode('login'); setShowAuthModal(true); }} className="flex flex-col items-center p-3 text-slate-400">
+              <LogIn size={20} />
+              <span className="text-[10px] mt-1 font-bold">เข้าสู่ระบบ</span>
+            </button>
+            <button onClick={() => { setAuthMode('register'); setShowAuthModal(true); }} className="flex flex-col items-center p-3 text-slate-400">
+              <UserPlus size={20} />
+              <span className="text-[10px] mt-1 font-bold">สมัครสมาชิก</span>
+            </button>
+          </>
+        )}
+      </nav>
+    </div>
+  );
+}
+
+function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'register', setMode: (mode: 'login' | 'register') => void, onClose: () => void, onSuccess: (user: User) => void }) {
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [lineId, setLineId] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+
+    try {
+      const endpoint = mode === 'login' ? '/api/login' : '/api/register';
+      const body = mode === 'login' ? { phone, password } : { phone, password, lineId };
+      
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      
+      const data = await res.json();
+      
+      if (!res.ok) {
+        throw new Error(data.error || 'เกิดข้อผิดพลาด');
+      }
+      
+      toast.success(mode === 'login' ? 'เข้าสู่ระบบสำเร็จ' : 'สมัครสมาชิกสำเร็จ');
+      onSuccess(data.user);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <>
+      <motion.div 
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50"
+      />
+      <motion.div 
+        initial={{ opacity: 0, scale: 0.95, y: 20 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.95, y: 20 }}
+        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden"
+      >
+        <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-800/50">
+          <h3 className="text-lg font-bold text-white flex items-center gap-2">
+            {mode === 'login' ? <LogIn size={20} className="text-red-500" /> : <UserPlus size={20} className="text-red-500" />}
+            {mode === 'login' ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก'}
+          </h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">
+            <X size={20} />
+          </button>
+        </div>
+        
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {error && (
+            <div className="p-3 bg-red-500/10 border border-red-500/50 rounded text-red-500 text-sm text-center">
+              {error}
+            </div>
+          )}
+          
+          <div>
+            <label className="block text-sm font-bold text-slate-400 mb-1">เบอร์โทรศัพท์</label>
+            <input 
+              type="tel" 
+              required
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-white focus:outline-none focus:border-red-500 transition-colors"
+              placeholder="08xxxxxxxx"
+            />
+          </div>
+          
+          <div>
+            <label className="block text-sm font-bold text-slate-400 mb-1">รหัสผ่าน</label>
+            <input 
+              type="password" 
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-white focus:outline-none focus:border-red-500 transition-colors"
+              placeholder="••••••••"
+            />
+          </div>
+          
+          {mode === 'register' && (
+            <div>
+              <label className="block text-sm font-bold text-slate-400 mb-1">ไอดี Line <span className="text-xs text-slate-500 font-normal">(แนะนำ)</span></label>
+              <input 
+                type="text" 
+                value={lineId}
+                onChange={(e) => setLineId(e.target.value)}
+                className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-white focus:outline-none focus:border-red-500 transition-colors"
+                placeholder="Line ID ของคุณ"
+              />
+            </div>
+          )}
+          
+          <button 
+            type="submit" 
+            disabled={loading}
+            className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded font-bold transition-colors shadow-[0_0_15px_rgba(220,38,38,0.4)] disabled:opacity-50 mt-4"
+          >
+            {loading ? 'กำลังดำเนินการ...' : (mode === 'login' ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก')}
+          </button>
+          
+          <div className="text-center mt-4 text-sm text-slate-400">
+            {mode === 'login' ? 'ยังไม่มีบัญชี? ' : 'มีบัญชีอยู่แล้ว? '}
+            <button 
+              type="button" 
+              onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
+              className="text-red-500 font-bold hover:underline"
+            >
+              {mode === 'login' ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ'}
+            </button>
+          </div>
+        </form>
+      </motion.div>
+    </>
+  );
+}
+
+function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: User }) {
+  const [users, setUsers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [resettingUser, setResettingUser] = useState<any | null>(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [visiblePasswords, setVisiblePasswords] = useState<Record<number, boolean>>({});
+
+  const togglePasswordVisibility = (userId: number) => {
+    setVisiblePasswords(prev => ({
+      ...prev,
+      [userId]: !prev[userId]
+    }));
+  };
+
+  useEffect(() => {
+    fetch('/api/admin/users')
+      .then(res => res.json())
+      .then(data => {
+        setUsers(data.users);
+        setLoading(false);
+      })
+      .catch(err => {
+        console.error(err);
+        setLoading(false);
+      });
+  }, []);
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPassword || !resettingUser) return;
+    
+    setResetLoading(true);
+    try {
+      const res = await fetch('/api/admin/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          adminPhone: currentUser.phone, 
+          userId: resettingUser.id, 
+          newPassword 
+        })
+      });
+      
+      const data = await res.json();
+      
+      if (res.ok) {
+        toast.success(`รีเซ็ทรหัสผ่านสำหรับเบอร์ ${resettingUser.phone} สำเร็จ`);
+        setResettingUser(null);
+        setNewPassword('');
+        // Refresh user list to get updated password
+        fetch('/api/admin/users')
+          .then(res => res.json())
+          .then(data => setUsers(data.users));
+      } else {
+        toast.error(data.error || "เกิดข้อผิดพลาด");
+      }
+    } catch (err) {
+      toast.error("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 py-6">
+      <div className="flex items-center justify-between mb-6">
+        <h2 className="text-2xl font-bold text-white flex items-center gap-2">
+          <User size={24} className="text-red-500" />
+          ระบบหลังบ้าน (Admin)
+        </h2>
+        <button onClick={onBack} className="px-4 py-2 bg-slate-800 text-white rounded hover:bg-slate-700 transition-colors">
+          กลับหน้าหลัก
+        </button>
+      </div>
+
+      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div className="p-4 border-b border-slate-800 bg-slate-800/50">
+          <h3 className="font-bold text-white">ข้อมูลลูกค้าทั้งหมด ({users.length} บัญชี)</h3>
+        </div>
+        
+        {loading ? (
+          <div className="p-8 text-center text-slate-400">กำลังโหลดข้อมูล...</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm text-slate-300">
+              <thead className="bg-slate-800 text-slate-400 uppercase text-xs">
+                <tr>
+                  <th className="px-4 py-3">ID</th>
+                  <th className="px-4 py-3">เบอร์โทรศัพท์</th>
+                  <th className="px-4 py-3">รหัสผ่าน</th>
+                  <th className="px-4 py-3">Line ID</th>
+                  <th className="px-4 py-3">เครดิต</th>
+                  <th className="px-4 py-3">สถานะ</th>
+                  <th className="px-4 py-3">วันที่สมัคร</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {users.map((user) => (
+                  <tr key={user.id} className="hover:bg-slate-800/50 transition-colors">
+                    <td className="px-4 py-3 font-mono">{user.id}</td>
+                    <td className="px-4 py-3 font-bold text-white">{user.phone}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono bg-slate-800 px-2 py-1 rounded text-slate-300 min-w-[80px] text-center">
+                            {visiblePasswords[user.id] ? user.password_plain || '******' : '******'}
+                          </span>
+                          <button 
+                            onClick={() => togglePasswordVisibility(user.id)}
+                            className="text-slate-400 hover:text-white transition-colors p-1"
+                            title={visiblePasswords[user.id] ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                          >
+                            {visiblePasswords[user.id] ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                        <button 
+                          onClick={() => setResettingUser(user)}
+                          className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded text-xs transition-colors w-fit"
+                        >
+                          รีเซ็ทรหัสผ่าน
+                        </button>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">{user.line_id || '-'}</td>
+                    <td className="px-4 py-3 text-green-400 font-bold">{user.credit.toLocaleString()} ฿</td>
+                    <td className="px-4 py-3">
+                      <span className={`px-2 py-1 rounded text-xs font-bold ${user.role === 'admin' ? 'bg-blue-500/20 text-blue-400' : 'bg-slate-700 text-slate-300'}`}>
+                        {user.role}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-slate-400">
+                      {new Date(user.created_at).toLocaleString('th-TH')}
+                    </td>
+                  </tr>
+                ))}
+                {users.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">ไม่พบข้อมูลลูกค้า</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Reset Password Modal */}
+      <AnimatePresence>
+        {resettingUser && (
+          <>
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setResettingUser(null)}
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50"
+            />
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-sm bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden"
+            >
+              <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-800/50">
+                <h3 className="text-lg font-bold text-white">รีเซ็ทรหัสผ่าน</h3>
+                <button onClick={() => setResettingUser(null)} className="text-slate-400 hover:text-white transition-colors">
+                  <X size={20} />
+                </button>
+              </div>
+              
+              <form onSubmit={handleResetPassword} className="p-6 space-y-4">
+                <div>
+                  <label className="block text-sm font-bold text-slate-400 mb-1">
+                    ตั้งรหัสผ่านใหม่สำหรับเบอร์ <span className="text-white">{resettingUser.phone}</span>
+                  </label>
+                  <input 
+                    type="text" 
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-white focus:outline-none focus:border-red-500 transition-colors"
+                    placeholder="รหัสผ่านใหม่"
+                  />
+                </div>
+                
+                <button 
+                  type="submit" 
+                  disabled={resetLoading || !newPassword}
+                  className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded font-bold transition-colors disabled:opacity-50 mt-4"
+                >
+                  {resetLoading ? 'กำลังบันทึก...' : 'ยืนยันการเปลี่ยนรหัสผ่าน'}
+                </button>
+              </form>
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
     </div>

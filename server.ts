@@ -5,6 +5,32 @@ import { WebSocketServer, WebSocket } from "ws";
 import http from "http";
 import https from "https";
 import * as cheerio from "cheerio";
+import Database from "better-sqlite3";
+import crypto from "crypto";
+
+// Database Setup
+const db = new Database('app.db');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    password_plain TEXT,
+    line_id TEXT,
+    credit REAL DEFAULT 10000,
+    role TEXT DEFAULT 'user',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )
+`);
+
+// Add password_plain column if it doesn't exist (for existing databases)
+try {
+  db.exec(`ALTER TABLE users ADD COLUMN password_plain TEXT`);
+} catch (e) {
+  // Column already exists, ignore
+}
+
+const hashPassword = (password: string) => crypto.createHash('sha256').update(password).digest('hex');
 
 // Mock Data for Live Matches (Fallback)
 let liveMatches: any[] = [];
@@ -500,6 +526,66 @@ async function startServer() {
   setInterval(fetchGoal7LiveUpdates, 10000);
 
   // API routes FIRST
+  app.use(express.json());
+
+  app.post("/api/register", (req, res) => {
+    const { phone, password, lineId } = req.body;
+    if (!phone || !password) {
+      return res.status(400).json({ error: "กรุณากรอกเบอร์โทรศัพท์และรหัสผ่าน" });
+    }
+    try {
+      const stmt = db.prepare("INSERT INTO users (phone, password, password_plain, line_id, role) VALUES (?, ?, ?, ?, ?)");
+      const role = phone === '0000000000' ? 'admin' : 'user'; // Simple admin setup
+      const info = stmt.run(phone, hashPassword(password), password, lineId || null, role);
+      const user = db.prepare("SELECT id, phone, line_id, credit, role FROM users WHERE id = ?").get(info.lastInsertRowid);
+      res.json({ user });
+    } catch (error: any) {
+      if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+        res.status(400).json({ error: "เบอร์โทรศัพท์นี้ถูกใช้งานแล้ว" });
+      } else {
+        res.status(500).json({ error: "เกิดข้อผิดพลาดในการสมัครสมาชิก" });
+      }
+    }
+  });
+
+  app.post("/api/login", (req, res) => {
+    const { phone, password } = req.body;
+    if (!phone || !password) {
+      return res.status(400).json({ error: "กรุณากรอกเบอร์โทรศัพท์และรหัสผ่าน" });
+    }
+    const user = db.prepare("SELECT id, phone, line_id, credit, role FROM users WHERE phone = ? AND password = ?").get(phone, hashPassword(password));
+    if (user) {
+      res.json({ user });
+    } else {
+      res.status(401).json({ error: "เบอร์โทรศัพท์หรือรหัสผ่านไม่ถูกต้อง" });
+    }
+  });
+
+  app.get("/api/admin/users", (req, res) => {
+    // In a real app, verify admin token here
+    const users = db.prepare("SELECT id, phone, password_plain, line_id, credit, role, created_at FROM users ORDER BY created_at DESC").all();
+    res.json({ users });
+  });
+
+  app.post("/api/admin/reset-password", (req, res) => {
+    const { adminPhone, userId, newPassword } = req.body;
+    if (!adminPhone || !userId || !newPassword) {
+      return res.status(400).json({ error: "ข้อมูลไม่ครบถ้วน" });
+    }
+    
+    const admin = db.prepare("SELECT role FROM users WHERE phone = ?").get(adminPhone) as any;
+    if (!admin || admin.role !== 'admin') {
+      return res.status(403).json({ error: "ไม่มีสิทธิ์ใช้งาน" });
+    }
+    
+    try {
+      db.prepare("UPDATE users SET password = ?, password_plain = ? WHERE id = ?").run(hashPassword(newPassword), newPassword, userId);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "เกิดข้อผิดพลาดในการรีเซ็ทรหัสผ่าน" });
+    }
+  });
+
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
   });
