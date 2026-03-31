@@ -888,24 +888,24 @@ export default function App() {
                       
                       {/* Time & Teams */}
                       <div 
-                        className={`col-span-1 md:col-span-6 flex flex-col md:flex-row gap-3 p-3 md:p-0 border-b border-slate-700 md:border-0 cursor-pointer hover:bg-slate-700/50 transition-colors rounded ${isSameAsPrevious ? 'hidden md:flex md:invisible pointer-events-none' : ''}`}
+                        className={`relative col-span-1 md:col-span-6 flex flex-col md:flex-row gap-3 py-6 md:py-0 border-b border-slate-700 md:border-0 cursor-pointer hover:bg-slate-700/50 transition-colors rounded ${isSameAsPrevious ? 'hidden md:flex md:invisible pointer-events-none' : ''}`}
                         onClick={() => !isSameAsPrevious ? setSelectedMatchDetails(match) : undefined}
                       >
-                        <div className="flex items-center justify-between md:justify-start md:w-24 shrink-0 font-mono text-slate-400">
+                        <div className="absolute top-3 left-3 md:static flex items-center justify-between md:justify-start md:w-24 shrink-0 font-mono text-slate-400">
                           <div className="flex flex-col">
                             {match.isFinished ? (
                               <span className="text-slate-500 font-bold bg-slate-800 px-2 py-0.5 rounded text-xs w-fit">FT</span>
                             ) : match.isLive ? (
                               <div className="flex flex-col gap-1">
                                 <div className="flex flex-col mb-0.5">
-                                  <span className="text-[10px] font-bold text-slate-500 leading-none">{match.time}</span>
+                                  <span className="text-sm font-bold text-white leading-none">{match.time}</span>
                                   {match.date && (
-                                    <span className="text-[8px] text-slate-600 leading-none">
+                                    <span className="text-[10px] text-slate-500 leading-none mt-1">
                                       {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
                                     </span>
                                   )}
                                 </div>
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1.5 mt-1">
                                   <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]"></div>
                                   <span className="text-red-500 font-bold text-xs tracking-wider">LIVE</span>
                                   <TickingMatchMinute minute={match.minute} time={match.time} isLive={match.isLive} />
@@ -913,46 +913,55 @@ export default function App() {
                               </div>
                             ) : (
                               <div className="flex flex-col">
-                                <span className="text-xs font-bold text-slate-300">{match.time}</span>
+                                <span className="text-sm font-bold text-white">{match.time}</span>
                                 {match.date && (
-                                  <span className="text-[9px] text-slate-500 leading-tight">
+                                  <span className="text-[10px] text-slate-500 leading-tight mt-1">
                                     {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
                                   </span>
                                 )}
                               </div>
                             )}
                           </div>
-                          {(match.isLive || match.isFinished) && <LiveScoreDisplay score={match.score || ''} className="md:hidden font-bold text-white text-lg" />}
                         </div>
                         
-                        <div className="flex-1 space-y-2">
-                          <div className="flex justify-between items-center">
-                            <div className="flex items-center gap-2">
+                        <div className="flex-1 flex flex-col items-center justify-center w-full">
+                          <div className="flex flex-col space-y-3 w-fit">
+                            <div className="flex items-center gap-3">
                               <img 
-                                src={`https://ui-avatars.com/api/?name=${encodeURIComponent(match.home)}&background=random&color=fff&rounded=true&bold=true&size=24`} 
+                                src={`https://ui-avatars.com/api/?name=${encodeURIComponent(match.home)}&background=random&color=fff&rounded=true&bold=true&size=32`} 
                                 alt={match.home}
-                                className="w-5 h-5 md:w-6 md:h-6 rounded-full shadow-sm"
+                                className="w-8 h-8 rounded-full shadow-sm"
                                 referrerPolicy="no-referrer"
                               />
-                              <span className={`font-medium ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>{match.home}</span>
+                              <span className={`font-bold text-base ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>
+                                {match.home}
+                                {(match.isLive || match.isFinished) && (
+                                  <span className="ml-2 text-yellow-400">
+                                    {match.score === 'VS' ? '' : (match.score?.split('-')[0]?.trim() || '')}
+                                  </span>
+                                )}
+                              </span>
                             </div>
-                            {(match.isLive || match.isFinished) && <LiveScoreDisplay score={match.score === 'VS' ? '' : (match.score?.split('-')[0]?.trim() || '')} className="hidden md:block font-mono font-bold text-lg text-yellow-400" />}
-                          </div>
-                          <div className="flex justify-between items-center">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-3">
                               <img 
-                                src={`https://ui-avatars.com/api/?name=${encodeURIComponent(match.away)}&background=random&color=fff&rounded=true&bold=true&size=24`} 
+                                src={`https://ui-avatars.com/api/?name=${encodeURIComponent(match.away)}&background=random&color=fff&rounded=true&bold=true&size=32`} 
                                 alt={match.away}
-                                className="w-5 h-5 md:w-6 md:h-6 rounded-full shadow-sm"
+                                className="w-8 h-8 rounded-full shadow-sm"
                                 referrerPolicy="no-referrer"
                               />
-                              <span className={`font-medium ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>{match.away}</span>
+                              <span className={`font-bold text-base ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>
+                                {match.away}
+                                {(match.isLive || match.isFinished) && (
+                                  <span className="ml-2 text-yellow-400">
+                                    {match.score === 'VS' ? '' : (match.score?.split('-')[1]?.trim() || '')}
+                                  </span>
+                                )}
+                              </span>
                             </div>
-                            {(match.isLive || match.isFinished) && <LiveScoreDisplay score={match.score === 'VS' ? '' : (match.score?.split('-')[1]?.trim() || '')} className="hidden md:block font-mono font-bold text-lg text-yellow-400" />}
                           </div>
                           {match.prediction && (
-                            <div className="text-[10px] text-yellow-500 font-bold flex items-center gap-1 mt-1">
-                              <Trophy size={10} /> {match.prediction}
+                            <div className="text-xs text-yellow-500 font-bold flex items-center justify-center gap-2 mt-3">
+                              <Trophy size={14} /> {match.prediction}
                             </div>
                           )}
                         </div>
@@ -1171,7 +1180,7 @@ export default function App() {
           <Home size={20} />
           <span className="text-[10px] mt-1 font-bold">หน้าแรก</span>
         </button>
-        <button onClick={() => setIsSlipOpen(true)} className="flex flex-col items-center p-3 text-slate-400 relative">
+        <button onClick={() => setIsSlipOpen(!isSlipOpen)} className="flex flex-col items-center p-3 text-slate-400 relative">
           <Receipt size={20} />
           {bets.length > 0 && (
             <span className="absolute top-1 right-2 w-4 h-4 bg-red-500 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
