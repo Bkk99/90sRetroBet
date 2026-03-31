@@ -597,8 +597,8 @@ async function startServer() {
 
   // Utility route to reset admin password if locked out
   app.get("/api/admin/reset-master", (req, res) => {
-    const masterPhone = '0000000000';
-    const defaultPass = '123456';
+    const masterPhone = 'Admin';
+    const defaultPass = 'Bankk2599++';
     try {
       const user = db.prepare("SELECT id FROM users WHERE phone = ?").get(masterPhone) as any;
       if (user) {

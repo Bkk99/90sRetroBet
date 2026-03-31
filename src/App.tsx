@@ -1437,7 +1437,7 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
           <h2 className="text-xl font-bold text-white mb-4">กรุณากรอกรหัสผ่าน Admin</h2>
           <input 
-            type="password" 
+            type="text" 
             value={adminPass}
             onChange={(e) => setAdminPass(e.target.value)}
             className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white mb-4"
