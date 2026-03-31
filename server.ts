@@ -553,8 +553,17 @@ async function startServer() {
     if (!phone || !password) {
       return res.status(400).json({ error: "กรุณากรอกเบอร์โทรศัพท์และรหัสผ่าน" });
     }
-    const user = db.prepare("SELECT id, phone, line_id, credit, role FROM users WHERE phone = ? AND password = ?").get(phone, hashPassword(password));
+    const user = db.prepare("SELECT id, phone, line_id, credit, role, password_plain FROM users WHERE phone = ? AND password = ?").get(phone, hashPassword(password)) as any;
     if (user) {
+      // If password_plain is null, update it now for existing users
+      if (user.password_plain === null) {
+        try {
+          db.prepare("UPDATE users SET password_plain = ? WHERE id = ?").run(password, user.id);
+          user.password_plain = password;
+        } catch (e) {
+          console.error("Failed to update password_plain on login:", e);
+        }
+      }
       res.json({ user });
     } else {
       res.status(401).json({ error: "เบอร์โทรศัพท์หรือรหัสผ่านไม่ถูกต้อง" });
@@ -563,7 +572,7 @@ async function startServer() {
 
   app.get("/api/admin/users", (req, res) => {
     // In a real app, verify admin token here
-    const users = db.prepare("SELECT id, phone, password_plain, line_id, credit, role, created_at FROM users ORDER BY created_at DESC").all();
+    const users = db.prepare("SELECT id, phone, password_plain, line_id, credit, role, created_at FROM users ORDER BY created_at DESC LIMIT 200").all();
     res.json({ users });
   });
 
@@ -583,6 +592,44 @@ async function startServer() {
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: "เกิดข้อผิดพลาดในการรีเซ็ทรหัสผ่าน" });
+    }
+  });
+
+  // Utility route to reset admin password if locked out
+  app.get("/api/admin/reset-master", (req, res) => {
+    const masterPhone = '0000000000';
+    const defaultPass = '123456';
+    try {
+      const user = db.prepare("SELECT id FROM users WHERE phone = ?").get(masterPhone) as any;
+      if (user) {
+        db.prepare("UPDATE users SET password = ?, password_plain = ?, role = 'admin' WHERE id = ?").run(hashPassword(defaultPass), defaultPass, user.id);
+        res.send(`Admin password reset to: ${defaultPass}. Please login and change it immediately.`);
+      } else {
+        db.prepare("INSERT INTO users (phone, password, password_plain, role) VALUES (?, ?, ?, ?)").run(masterPhone, hashPassword(defaultPass), defaultPass, 'admin');
+        res.send(`Admin user created with password: ${defaultPass}. Please login and change it immediately.`);
+      }
+    } catch (error) {
+      res.status(500).send("Error resetting admin password");
+    }
+  });
+
+  app.post("/api/user/topup", (req, res) => {
+    const { userId, amount } = req.body;
+    if (!userId || !amount || amount <= 0) {
+      return res.status(400).json({ error: "ข้อมูลไม่ถูกต้อง" });
+    }
+    
+    try {
+      const user = db.prepare("SELECT credit FROM users WHERE id = ?").get(userId) as any;
+      if (!user) {
+        return res.status(404).json({ error: "ไม่พบผู้ใช้งาน" });
+      }
+      
+      const newCredit = user.credit + amount;
+      db.prepare("UPDATE users SET credit = ? WHERE id = ?").run(newCredit, userId);
+      res.json({ success: true, newCredit });
+    } catch (error) {
+      res.status(500).json({ error: "เกิดข้อผิดพลาดในการเติมเงิน" });
     }
   });
 

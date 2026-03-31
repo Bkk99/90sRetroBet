@@ -199,13 +199,17 @@ export default function App() {
   const [hasNewFinishedBets, setHasNewFinishedBets] = useState(false);
   const [activeTab, setActiveTab] = useState<'current' | 'history'>('current');
   const [tickerText, setTickerText] = useState("");
-  const [dateFilter, setDateFilter] = useState<string>("ทั้งหมด");
-  const [statusFilter, setStatusFilter] = useState<string>("ทั้งหมด");
+  const [activeView, setActiveView] = useState<'live' | 'today' | 'upcoming' | 'results'>('today');
+  const [leagueFilter, setLeagueFilter] = useState<string>("ทั้งหมด");
+  const [isLeaguePopupOpen, setIsLeaguePopupOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [sortBy, setSortBy] = useState<'time' | 'league' | 'odds'>('time');
   const [selectedMatchDetails, setSelectedMatchDetails] = useState<Match | null>(null);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [currentView, setCurrentView] = useState<'main' | 'admin'>('main');
+  const [showTopUpModal, setShowTopUpModal] = useState(false);
 
   const [lastUpdated, setLastUpdated] = useState<string>(() => {
     const thaiNow = getThaiDate();
@@ -234,37 +238,115 @@ export default function App() {
   const tomorrowStr = getTomorrowDateStr();
   const yesterdayStr = getYesterdayDateStr();
 
+  const availableLeagues = [
+    "ทั้งหมด",
+    ...Array.from(new Set(leagues.map(l => l.name))).sort((a, b) => a.localeCompare(b))
+  ];
+
+  const calculateBetResult = (bet: SelectedBet, score: string): 'win' | 'loss' | 'pending' => {
+    if (!score || score === 'VS' || score.includes('?')) return 'pending';
+    const parts = score.split('-').map(s => parseInt(s.trim()));
+    if (parts.length !== 2 || isNaN(parts[0]) || isNaN(parts[1])) return 'pending';
+    
+    const [homeScore, awayScore] = parts;
+    const { type, match } = bet;
+    
+    const parseHdp = (str: string) => {
+      if (!str || str === 'เสมอ') return 0;
+      const clean = str.replace('/', '-').split('-')[0];
+      return parseFloat(clean) || 0;
+    };
+
+    if (type === 'home' || type === 'away') {
+      const hdp = parseHdp(match.hdp);
+      if (type === 'home') {
+        const adjustedHome = match.isHomeFavorite ? homeScore - hdp : homeScore + hdp;
+        if (adjustedHome > awayScore) return 'win';
+        if (adjustedHome < awayScore) return 'loss';
+        return 'pending';
+      } else {
+        const adjustedAway = match.isAwayFavorite ? awayScore - hdp : awayScore + hdp;
+        if (adjustedAway > homeScore) return 'win';
+        if (adjustedAway < homeScore) return 'loss';
+        return 'pending';
+      }
+    }
+    
+    if (type === 'over' || type === 'under') {
+      const total = homeScore + awayScore;
+      const ou = parseHdp(match.ou);
+      if (type === 'over') {
+        if (total > ou) return 'win';
+        if (total < ou) return 'loss';
+        return 'pending';
+      } else {
+        if (total < ou) return 'win';
+        if (total > ou) return 'loss';
+        return 'pending';
+      }
+    }
+    
+    return 'pending';
+  };
+
   // Filter leagues and matches based on selected filters
   const filteredLeagues = leagues.map(league => {
+    // League Filter Logic
+    if (leagueFilter !== "ทั้งหมด" && league.name !== leagueFilter) {
+      return { ...league, matches: [] };
+    }
+
     const filteredMatches = league.matches.filter(match => {
-      // Date Filter Logic
-      // If match.date is undefined, we assume it's today (for mock data)
+      // Search Query Logic
+      if (searchQuery && !match.home.toLowerCase().includes(searchQuery.toLowerCase()) && !match.away.toLowerCase().includes(searchQuery.toLowerCase())) {
+        return false;
+      }
+
+      // View Filter Logic
       const matchDate = match.date || todayStr;
       
-      let passDate = true;
-      if (dateFilter === "วันนี้") {
-        passDate = matchDate === todayStr;
-      } else if (dateFilter === "พรุ่งนี้") {
-        passDate = matchDate === tomorrowStr;
-      } else if (dateFilter === "เมื่อวาน") {
-        passDate = matchDate === yesterdayStr;
+      let passView = true;
+      if (activeView === 'live') {
+        passView = !!match.isLive;
+      } else if (activeView === 'today') {
+        passView = matchDate === todayStr && !match.isLive;
+      } else if (activeView === 'upcoming') {
+        passView = matchDate === tomorrowStr;
+      } else if (activeView === 'results') {
+        passView = matchDate < todayStr || !!match.isFinished;
       }
 
-      // Status Filter Logic
-      let passStatus = true;
-      if (statusFilter === "กำลังแข่ง") {
-        passStatus = !!match.isLive;
-      } else if (statusFilter === "จบแล้ว") {
-        passStatus = !!match.isFinished;
-      } else if (statusFilter === "ยังไม่แข่ง") {
-        passStatus = !match.isLive && !match.isFinished;
-      }
-
-      return passDate && passStatus;
+      return passView;
     });
 
     return { ...league, matches: filteredMatches };
-  }).filter(league => league.matches.length > 0);
+  })
+  .filter(league => league.matches.length > 0);
+
+  // Sorting Logic
+  const sortedLeagues = [...filteredLeagues].map(league => ({
+    ...league,
+    matches: [...league.matches].sort((a, b) => {
+      if (a.isLive && !b.isLive) return -1;
+      if (!a.isLive && b.isLive) return 1;
+      return a.time.localeCompare(b.time);
+    })
+  })).sort((a, b) => {
+    if (sortBy === 'league') {
+      return a.name.localeCompare(b.name);
+    }
+    return 0; // Default to original order (usually by time)
+  });
+
+  if (sortBy === 'time') {
+    sortedLeagues.forEach(league => {
+      league.matches.sort((a, b) => a.time.localeCompare(b.time));
+    });
+  } else if (sortBy === 'odds') {
+    sortedLeagues.forEach(league => {
+      league.matches.sort((a, b) => Math.max(a.homeOdds, a.awayOdds) - Math.max(b.homeOdds, b.awayOdds));
+    });
+  }
 
   // Update selected match details if it changes in the background (via WebSocket)
   useEffect(() => {
@@ -272,21 +354,28 @@ export default function App() {
       for (const league of leagues) {
         const updatedMatch = league.matches.find(m => m.id === selectedMatchDetails.id);
         if (updatedMatch) {
-          if (
+          const hasChanged = 
             updatedMatch.score !== selectedMatchDetails.score || 
             updatedMatch.minute !== selectedMatchDetails.minute ||
             updatedMatch.homeOdds !== selectedMatchDetails.homeOdds ||
             updatedMatch.awayOdds !== selectedMatchDetails.awayOdds ||
             updatedMatch.overOdds !== selectedMatchDetails.overOdds ||
-            updatedMatch.underOdds !== selectedMatchDetails.underOdds
-          ) {
+            updatedMatch.underOdds !== selectedMatchDetails.underOdds;
+
+          if (hasChanged) {
             setSelectedMatchDetails(updatedMatch);
           }
           break;
         }
       }
     }
-  }, [leagues, selectedMatchDetails]);
+  }, [leagues]); // Only depend on leagues to avoid infinite loops with selectedMatchDetails update
+
+  const notifiedScoresRef = useRef(new Set<string>());
+  const leaguesRef = useRef(leagues);
+  useEffect(() => {
+    leaguesRef.current = leagues;
+  }, [leagues]);
 
   useEffect(() => {
     setTickerText(NEWS_TICKER.join("  |  "));
@@ -344,10 +433,33 @@ export default function App() {
             const liveUpdates = message.data;
             const updateMap = new Map(liveUpdates.map((u: any) => [u.id, u]));
             
-            setLeagues(prevLeagues => prevLeagues.map(league => {
-              // Check if any match in this league needs an update
-              const hasUpdate = league.matches.some(match => updateMap.has(match.id));
-              if (!hasUpdate) return league;
+            // Handle notifications OUTSIDE of state update to avoid React render cycle issues
+            // Use leaguesRef.current to get the latest state for comparison
+            let goalIndex = 0;
+            leaguesRef.current.forEach(league => {
+              league.matches.forEach(match => {
+                const update: any = updateMap.get(match.id);
+                if (update && update.score !== undefined && update.score !== match.score) {
+                  const notificationKey = `${match.id}_${update.score}`;
+                    if (!notifiedScoresRef.current.has(notificationKey)) {
+                      notifiedScoresRef.current.add(notificationKey);
+                      // Score changed!
+                      setTimeout(() => {
+                        toast.info(`ประตู! ${match.home} ${update.score} ${match.away}`, {
+                          description: `${league.name} - นาทีที่ ${update.minute || '0'}'`,
+                          duration: 5000,
+                          icon: "⚽"
+                        });
+                      }, goalIndex * 2000);
+                      goalIndex++;
+                    }
+                }
+              });
+            });
+
+            const newLeagues = leaguesRef.current.map(league => {
+              const matchesToUpdate = league.matches.filter(match => updateMap.has(match.id));
+              if (matchesToUpdate.length === 0) return league;
 
               return {
                 ...league,
@@ -369,15 +481,16 @@ export default function App() {
                   return match;
                 })
               };
-            }));
+            });
+            leaguesRef.current = newLeagues;
+            setLeagues(newLeagues);
           } else if (message.type === 'API_LEAGUES') {
             const apiLeagues = message.data;
-            setLeagues(prevLeagues => {
-              // Remove existing API leagues that are being updated
-              const updatedIds = apiLeagues.map((l: any) => l.id);
-              const filtered = prevLeagues.filter(l => !updatedIds.includes(l.id));
-              return [...apiLeagues, ...filtered];
-            });
+            const updatedIds = apiLeagues.map((l: any) => l.id);
+            const filtered = leaguesRef.current.filter(l => !updatedIds.includes(l.id));
+            const newLeagues = [...apiLeagues, ...filtered];
+            leaguesRef.current = newLeagues;
+            setLeagues(newLeagues);
           }
         } catch (err) {
           console.error("WebSocket message error:", err);
@@ -403,50 +516,101 @@ export default function App() {
     };
   }, []);
 
+  const notifiedRef = useRef<Set<string>>(new Set());
+  const [isReadyToNotify, setIsReadyToNotify] = useState(false);
+
   // Notification for finished matches in bets
   useEffect(() => {
-    const finishedMatchesInBets: Match[] = [];
-    
-    betHistory.forEach(item => {
-      if (item.status === 'pending') {
-        item.bets.forEach((bet: SelectedBet) => {
-          // Find match in leagues
-          let matchInLeagues: Match | null = null;
-          for (const league of leagues) {
-            const m = league.matches.find(m => m.id === bet.matchId);
-            if (m) {
-              matchInLeagues = m;
-              break;
-            }
-          }
-          
-          if (matchInLeagues && matchInLeagues.isFinished && !notifiedMatches.has(matchInLeagues.id)) {
-            finishedMatchesInBets.push(matchInLeagues);
+    if (leagues.length === 0) return;
+
+    // On the very first time we get leagues, mark all finished matches as notified
+    // so we don't notify for past events.
+    if (!isReadyToNotify) {
+      leagues.forEach(league => {
+        league.matches.forEach(match => {
+          if (match.isFinished) {
+            notifiedRef.current.add(match.id);
           }
         });
-      }
+      });
+      setIsReadyToNotify(true);
+      return;
+    }
+
+    const finishedMatchesInBets: { match: Match, betItem: any, result: 'win' | 'loss' | 'pending' }[] = [];
+    
+    setBetHistory(prevHistory => {
+      let historyChanged = false;
+      const updatedHistory = prevHistory.map(item => {
+        if (item.status === 'pending') {
+          let allFinished = true;
+          let anyLoss = false;
+          let allWin = true;
+          
+          item.bets.forEach((bet: SelectedBet) => {
+            let matchInLeagues: Match | null = null;
+            for (const league of leagues) {
+              const m = league.matches.find(m => m.id === bet.matchId);
+              if (m) {
+                matchInLeagues = m;
+                break;
+              }
+            }
+            
+            if (matchInLeagues && matchInLeagues.isFinished) {
+              const result = calculateBetResult(bet, matchInLeagues.score || '');
+              if (result === 'loss') anyLoss = true;
+              if (result !== 'win') allWin = false;
+              
+              if (!notifiedRef.current.has(matchInLeagues.id)) {
+                // Only notify if it's a match from today
+                const isToday = !matchInLeagues.date || matchInLeagues.date === todayStr;
+                if (isToday) {
+                  finishedMatchesInBets.push({ match: matchInLeagues, betItem: item, result });
+                }
+                // Mark as notified regardless to prevent future notifications for this match
+                notifiedRef.current.add(matchInLeagues.id);
+              }
+            } else {
+              allFinished = false;
+              allWin = false;
+            }
+          });
+
+          if (allFinished) {
+            historyChanged = true;
+            return { ...item, status: anyLoss ? 'loss' : (allWin ? 'win' : 'pending') };
+          }
+        }
+        return item;
+      });
+
+      if (historyChanged) return updatedHistory;
+      return prevHistory;
     });
 
     if (finishedMatchesInBets.length > 0) {
-      setHasNewFinishedBets(true);
-      finishedMatchesInBets.forEach(match => {
-        toast(`การแข่งขันจบแล้ว!`, {
-          description: `${match.home} ${match.score} ${match.away}`,
-          icon: <Bell className="text-yellow-500" size={18} />,
-          duration: 5000,
-          action: {
-            label: 'ดูประวัติ',
-            onClick: () => setActiveTab('history')
-          }
-        });
-        setNotifiedMatches(prev => {
-          const next = new Set(prev);
-          next.add(match.id);
-          return next;
-        });
+      // Defer and space out notifications to avoid "leaky" behavior
+      finishedMatchesInBets.forEach(({ match, betItem, result }, index) => {
+        setTimeout(() => {
+          setHasNewFinishedBets(true);
+          const resultText = result === 'win' ? 'คุณชนะ!' : result === 'loss' ? 'คุณแพ้' : 'เสมอ/รอผล';
+          const detailText = result === 'win' ? `โอกาสชนะ: ${betItem.potentialWin} ฿` : `เสียเดิมพัน: ${betItem.stake} ฿`;
+
+          toast(`${resultText} การแข่งขันจบแล้ว!`, {
+            description: `${match.home} ${match.score} ${match.away} | ${detailText}`,
+            icon: result === 'win' ? "💰" : result === 'loss' ? "❌" : "🔔",
+            duration: 7000,
+            action: {
+              label: 'ดูประวัติ',
+              onClick: () => setActiveTab('history')
+            }
+          });
+          setNotifiedMatches(new Set(notifiedRef.current));
+        }, index * 2500); // 2.5 second delay between each notification
       });
     }
-  }, [leagues, betHistory, notifiedMatches]);
+  }, [leagues, todayStr, isReadyToNotify]);
 
   const handleBetClick = (match: Match, type: BetType, odds: number, selection: string, market: string) => {
     setBets(prev => {
@@ -506,7 +670,15 @@ export default function App() {
             
             {currentUser !== null ? (
               <>
-                <div className="px-3 py-1 bg-slate-800 rounded text-green-400 border border-slate-700 font-bold">เครดิต: {currentUser.credit.toLocaleString()} ฿</div>
+                <div className="flex items-center gap-2">
+                  <div className="px-3 py-1 bg-slate-800 rounded text-green-400 border border-slate-700 font-bold">เครดิต: {currentUser.credit.toLocaleString()} ฿</div>
+                  <button 
+                    onClick={() => setShowTopUpModal(true)}
+                    className="px-3 py-1 bg-green-600 text-white rounded font-bold text-xs hover:bg-green-700 transition-colors flex items-center gap-1"
+                  >
+                    <Plus size={14} /> เติมเงิน
+                  </button>
+                </div>
                 <div className="flex items-center gap-2 px-3 py-1 bg-slate-800 rounded border border-slate-700">
                   <User size={16} className="text-slate-300" />
                   <span className="text-slate-300 font-sans text-xs">{currentUser.phone}</span>
@@ -568,59 +740,120 @@ export default function App() {
           {/* Left Content - Matches */}
           <div className="flex-1 space-y-8 min-w-0">
           
-          {/* Filters */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <div className="flex-1 flex gap-2 overflow-x-auto pb-1 scrollbar-hide snap-x items-center">
-                <span className="text-slate-400 text-sm py-1 pr-1 shrink-0">วันที่:</span>
-                {["ทั้งหมด", "เมื่อวาน", "วันนี้", "พรุ่งนี้"].map((date) => (
-                  <button
-                    key={date}
-                    onClick={() => setDateFilter(date)}
-                    className={`px-3 py-1.5 md:px-4 md:py-1.5 rounded-full text-xs md:text-sm font-bold whitespace-nowrap transition-all snap-start shrink-0 ${
-                      dateFilter === date 
-                        ? "bg-red-600 text-white shadow-[0_0_10px_rgba(220,38,38,0.5)]" 
-                        : "bg-slate-800 text-slate-400 hover:bg-slate-700"
-                    }`}
-                  >
-                    {date}
-                  </button>
-                ))}
+          {/* Filters & Search */}
+          <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50 space-y-4">
+            <div className="flex flex-col md:flex-row gap-4">
+              {/* Search */}
+              <div className="flex-1 relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
+                <input 
+                  type="text"
+                  placeholder="ค้นหาทีม..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 pl-10 pr-4 text-slate-200 focus:outline-none focus:border-red-500 transition-colors"
+                />
               </div>
-              <button 
-                onClick={() => window.location.reload()}
-                className="p-2 bg-slate-800 text-slate-400 rounded-full hover:bg-slate-700 transition-colors shrink-0 mb-1"
-                title="รีเฟรชข้อมูล"
-              >
-                <Activity size={16} />
-              </button>
-            </div>
-            
-            <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide snap-x items-center">
-              <span className="text-slate-400 text-sm py-1 pr-1 shrink-0">สถานะ:</span>
-              {['ทั้งหมด', 'กำลังแข่ง', 'ยังไม่แข่ง', 'จบแล้ว'].map((filter) => (
-                <button 
-                  key={filter}
-                  onClick={() => setStatusFilter(filter)}
-                  className={`px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full font-medium whitespace-nowrap transition-all snap-start shrink-0 ${
-                    statusFilter === filter 
-                      ? 'bg-blue-600 text-white shadow-[0_0_10px_rgba(37,99,235,0.5)]' 
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
+              
+              {/* Sort */}
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-slate-400 text-sm whitespace-nowrap">เรียงตาม:</span>
+                <select 
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-slate-200 text-sm focus:outline-none focus:border-red-500"
                 >
-                  {filter}
-                </button>
-              ))}
+                  <option value="time">เวลาแข่ง</option>
+                  <option value="league">ชื่อลีก</option>
+                  <option value="odds">ราคาดีที่สุด</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-2 border-t border-slate-700/50">
+              <div className="flex items-center gap-2">
+                <div className="flex-1 flex gap-2 overflow-x-auto pb-1 scrollbar-hide snap-x items-center">
+                  <span className="text-slate-400 text-sm py-1 pr-1 shrink-0">วันที่:</span>
+                </div>
+              </div>
+              
+              <div className="flex gap-2 pb-1 scrollbar-hide snap-x items-center justify-between">
+                <div className="flex gap-2 overflow-x-auto scrollbar-hide snap-x items-center">
+                  <span className="text-slate-400 text-sm py-1 pr-1 shrink-0">สถานะ:</span>
+                  {[
+                    { id: 'live', label: 'การแข่งขันสด' },
+                    { id: 'today', label: 'วันนี้' },
+                    { id: 'upcoming', label: 'ล่วงหน้า' },
+                    { id: 'results', label: 'ผลการแข่งขัน' }
+                  ].map((view) => (
+                    <button 
+                      key={view.id}
+                      onClick={() => setActiveView(view.id as any)}
+                      className={`px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full whitespace-nowrap transition-all snap-start shrink-0 ${
+                        activeView === view.id 
+                          ? 'bg-blue-600 text-white font-bold shadow-[0_0_10px_rgba(37,99,235,0.5)]' 
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {view.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button 
+                    onClick={() => window.location.reload()}
+                    className="p-2 bg-slate-800 text-slate-400 rounded-full hover:bg-slate-700 transition-colors"
+                    title="รีเฟรชข้อมูล"
+                  >
+                    <Activity size={16} />
+                  </button>
+                  <button 
+                    onClick={() => setIsLeaguePopupOpen(true)}
+                    className="px-3 py-1.5 text-xs md:text-sm rounded-full font-medium bg-yellow-600 text-white hover:bg-yellow-700 transition-all"
+                  >
+                    ลีก: {leagueFilter === 'ทั้งหมด' ? 'ทั้งหมด' : leagueFilter}
+                  </button>
+                </div>
+              </div>
+
+              {isLeaguePopupOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+                  <div className="bg-slate-900 rounded-lg p-6 w-full max-w-sm max-h-[80vh] overflow-y-auto">
+                    <div className="flex justify-between items-center mb-4">
+                      <h2 className="text-lg font-bold text-white">เลือกลีก</h2>
+                      <button onClick={() => setIsLeaguePopupOpen(false)} className="text-slate-400 hover:text-white">ปิด</button>
+                    </div>
+                    <div className="grid gap-2">
+                      {availableLeagues.map((league) => (
+                        <button 
+                          key={league}
+                          onClick={() => {
+                            setLeagueFilter(league);
+                            setIsLeaguePopupOpen(false);
+                          }}
+                          className={`px-4 py-2 text-sm rounded-lg text-left transition-all ${
+                            leagueFilter === league 
+                              ? 'bg-yellow-600 text-white' 
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {league}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {filteredLeagues.length === 0 ? (
+          {sortedLeagues.length === 0 ? (
             <div className="text-center py-12 text-slate-500">
               <Search size={48} className="mx-auto mb-4 opacity-50" />
               <p className="text-lg">ไม่พบการแข่งขันที่ตรงกับเงื่อนไข</p>
             </div>
           ) : (
-            filteredLeagues.map(league => (
+            sortedLeagues.map(league => (
               <div key={league.id} className="space-y-3">
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-700">
                   <LeagueLogo src={league.logo} alt={league.name} fallback={league.country} />
@@ -641,9 +874,16 @@ export default function App() {
                   const isSameAsPrevious = index > 0 && 
                     league.matches[index - 1].home === match.home && 
                     league.matches[index - 1].away === match.away;
+                  
+                  const isFirstLive = match.isLive && (index === 0 || !league.matches[index - 1].isLive);
 
                   return (
                   <div key={match.id} className={`bg-slate-800/80 border border-slate-700 rounded-lg overflow-hidden transition-colors ${match.isFinished ? 'opacity-60 grayscale' : 'hover:border-slate-600'}`}>
+                    {isFirstLive && (
+                      <div className="bg-slate-700 text-white text-xs font-bold px-3 py-1.5 uppercase tracking-wider border-b border-slate-600">
+                        การแข่งขันสด
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-0 md:gap-4 p-0 md:p-4 items-center">
                       
                       {/* Time & Teams */}
@@ -912,6 +1152,19 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* Top Up Modal */}
+      <AnimatePresence>
+        {showTopUpModal && currentUser && (
+          <TopUpModal 
+            userId={currentUser.id}
+            onClose={() => setShowTopUpModal(false)}
+            onSuccess={(newCredit) => {
+              setCurrentUser({ ...currentUser, credit: newCredit });
+            }}
+          />
+        )}
+      </AnimatePresence>
+
       {/* Mobile Bottom Navigation */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-900 border-t border-slate-800 flex justify-around items-center pb-safe">
         <button onClick={() => setCurrentView('main')} className={`flex flex-col items-center p-3 ${currentView === 'main' ? 'text-red-500' : 'text-slate-400'}`}>
@@ -929,7 +1182,20 @@ export default function App() {
         </button>
         {currentUser !== null ? (
           <>
-            <button className="flex flex-col items-center p-3 text-green-400">
+            {currentUser.role === 'admin' && (
+              <button onClick={() => setCurrentView('admin')} className={`flex flex-col items-center p-3 ${currentView === 'admin' ? 'text-red-500' : 'text-slate-400'}`}>
+                <Activity size={20} />
+                <span className="text-[10px] mt-1 font-bold">แอดมิน</span>
+              </button>
+            )}
+            <button 
+              onClick={() => setShowTopUpModal(true)}
+              className="flex flex-col items-center p-3 text-green-400"
+            >
+              <Plus size={20} />
+              <span className="text-[10px] mt-1 font-bold">เติมเงิน</span>
+            </button>
+            <button className="flex flex-col items-center p-3 text-slate-300">
               <User size={20} />
               <span className="text-[10px] mt-1 font-bold">{currentUser.credit.toLocaleString()} ฿</span>
             </button>
@@ -983,7 +1249,9 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
         throw new Error(data.error || 'เกิดข้อผิดพลาด');
       }
       
-      toast.success(mode === 'login' ? 'เข้าสู่ระบบสำเร็จ' : 'สมัครสมาชิกสำเร็จ');
+      setTimeout(() => {
+        toast.success(mode === 'login' ? 'เข้าสู่ระบบสำเร็จ' : 'สมัครสมาชิกสำเร็จ');
+      }, 0);
       onSuccess(data.user);
     } catch (err: any) {
       setError(err.message);
@@ -1094,21 +1362,27 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
   const [visiblePasswords, setVisiblePasswords] = useState<Record<number, boolean>>({});
 
   const togglePasswordVisibility = (userId: number) => {
-    setVisiblePasswords(prev => ({
-      ...prev,
-      [userId]: !prev[userId]
-    }));
+    console.log("Toggling visibility for user:", userId);
+    setVisiblePasswords(prev => {
+      const newState = {
+        ...prev,
+        [userId]: !prev[userId]
+      };
+      console.log("New visibility state:", newState);
+      return newState;
+    });
   };
 
   useEffect(() => {
     fetch('/api/admin/users')
       .then(res => res.json())
       .then(data => {
+        console.log("AdminPanel: Fetched users:", data.users);
         setUsers(data.users);
         setLoading(false);
       })
       .catch(err => {
-        console.error(err);
+        console.error("AdminPanel: Fetch error:", err);
         setLoading(false);
       });
   }, []);
@@ -1132,18 +1406,24 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
       const data = await res.json();
       
       if (res.ok) {
+      setTimeout(() => {
         toast.success(`รีเซ็ทรหัสผ่านสำหรับเบอร์ ${resettingUser.phone} สำเร็จ`);
-        setResettingUser(null);
+      }, 0);
+      setResettingUser(null);
         setNewPassword('');
         // Refresh user list to get updated password
         fetch('/api/admin/users')
           .then(res => res.json())
           .then(data => setUsers(data.users));
       } else {
+      setTimeout(() => {
         toast.error(data.error || "เกิดข้อผิดพลาด");
+      }, 0);
       }
     } catch (err) {
-      toast.error("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+      setTimeout(() => {
+        toast.error("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+      }, 0);
     } finally {
       setResetLoading(false);
     }
@@ -1191,7 +1471,7 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
                       <div className="flex flex-col gap-2">
                         <div className="flex items-center gap-2">
                           <span className="font-mono bg-slate-800 px-2 py-1 rounded text-slate-300 min-w-[80px] text-center">
-                            {visiblePasswords[user.id] ? user.password_plain || '******' : '******'}
+                            {visiblePasswords[user.id] ? (user.password_plain || 'ไม่พบข้อมูล') : '******'}
                           </span>
                           <button 
                             onClick={() => togglePasswordVisibility(user.id)}
@@ -2014,6 +2294,115 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
             )}
           </div>
         </div>
+      </motion.div>
+    </div>
+  );
+}
+
+function TopUpModal({ userId, onClose, onSuccess }: { userId: number, onClose: () => void, onSuccess: (newCredit: number) => void }) {
+  const [amount, setAmount] = useState<string>("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleTopUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numAmount = parseFloat(amount);
+    if (isNaN(numAmount) || numAmount <= 0) {
+      setError("กรุณาระบุจำนวนเงินที่ถูกต้อง");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const response = await fetch('/api/user/topup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, amount: numAmount })
+      });
+
+      const data = await response.json();
+      if (response.ok) {
+        setTimeout(() => {
+          toast.success(`เติมเงินสำเร็จ! ยอดเงินคงเหลือใหม่: ${data.newCredit.toLocaleString()} ฿`);
+        }, 0);
+        onSuccess(data.newCredit);
+        onClose();
+      } else {
+        setError(data.error || "เกิดข้อผิดพลาด");
+      }
+    } catch (err) {
+      setError("ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+      <motion.div 
+        initial={{ opacity: 0, scale: 0.9 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl"
+      >
+        <div className="p-6 border-b border-slate-800 flex justify-between items-center bg-gradient-to-r from-green-900/20 to-slate-900">
+          <h2 className="text-xl font-bold text-white flex items-center gap-2">
+            <Plus className="text-green-500" /> เติมเงินเข้าระบบ
+          </h2>
+          <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">
+            <X size={24} />
+          </button>
+        </div>
+        
+        <form onSubmit={handleTopUp} className="p-6 space-y-6">
+          {error && (
+            <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg text-red-500 text-sm flex items-center gap-2">
+              <AlertCircle size={16} /> {error}
+            </div>
+          )}
+          
+          <div className="space-y-2">
+            <label className="text-sm font-bold text-slate-400 uppercase tracking-wider">จำนวนเงินที่ต้องการเติม (฿)</label>
+            <div className="relative">
+              <input 
+                type="number" 
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="ระบุจำนวนเงิน เช่น 500"
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-4 text-white text-2xl font-bold focus:outline-none focus:ring-2 focus:ring-green-500 transition-all placeholder:text-slate-600"
+                autoFocus
+              />
+              <div className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 font-bold">THB</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {[100, 300, 500, 1000, 3000, 5000].map(val => (
+              <button 
+                key={val}
+                type="button"
+                onClick={() => setAmount(val.toString())}
+                className="py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-slate-300 font-bold transition-colors text-sm"
+              >
+                +{val.toLocaleString()}
+              </button>
+            ))}
+          </div>
+
+          <div className="pt-4">
+            <button 
+              type="submit" 
+              disabled={loading || !amount}
+              className="w-full py-4 bg-green-600 hover:bg-green-700 disabled:bg-slate-700 text-white font-bold rounded-xl shadow-lg shadow-green-900/20 transition-all flex items-center justify-center gap-2 text-lg"
+            >
+              {loading ? "กำลังดำเนินการ..." : "ยืนยันการเติมเงิน"}
+            </button>
+            <p className="text-center text-xs text-slate-500 mt-4">
+              * นี่คือการจำลองการเติมเงินเพื่อทดสอบระบบเท่านั้น
+            </p>
+          </div>
+        </form>
       </motion.div>
     </div>
   );
