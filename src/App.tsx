@@ -439,7 +439,7 @@ export default function App() {
             leaguesRef.current.forEach(league => {
               league.matches.forEach(match => {
                 const update: any = updateMap.get(match.id);
-                if (update && update.score !== undefined && update.score !== match.score) {
+                if (update && update.score !== undefined && update.score !== match.score && match.isLive) {
                   const notificationKey = `${match.id}_${update.score}`;
                     if (!notifiedScoresRef.current.has(notificationKey)) {
                       notifiedScoresRef.current.add(notificationKey);
@@ -1360,6 +1360,8 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
   const [newPassword, setNewPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
   const [visiblePasswords, setVisiblePasswords] = useState<Record<number, boolean>>({});
+  const [adminAuth, setAdminAuth] = useState(false);
+  const [adminPass, setAdminPass] = useState('');
 
   const togglePasswordVisibility = (userId: number) => {
     console.log("Toggling visibility for user:", userId);
@@ -1428,6 +1430,35 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
       setResetLoading(false);
     }
   };
+
+  if (!adminAuth) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-12">
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
+          <h2 className="text-xl font-bold text-white mb-4">กรุณากรอกรหัสผ่าน Admin</h2>
+          <input 
+            type="password" 
+            value={adminPass}
+            onChange={(e) => setAdminPass(e.target.value)}
+            className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white mb-4"
+            placeholder="รหัสผ่าน Admin"
+          />
+          <button 
+            onClick={() => {
+              if (adminPass === 'Bankk2599++') { // รหัสผ่านใหม่
+                setAdminAuth(true);
+              } else {
+                toast.error('รหัสผ่านไม่ถูกต้อง');
+              }
+            }}
+            className="w-full px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+          >
+            เข้าสู่ระบบ Admin
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-6">
