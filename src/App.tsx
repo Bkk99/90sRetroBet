@@ -614,17 +614,13 @@ export default function App() {
 
   const handleBetClick = (match: Match, type: BetType, odds: number, selection: string, market: string) => {
     setBets(prev => {
-      // Remove existing bet for this match if any
-      const filtered = prev.filter(b => b.matchId !== match.id);
-      
-      // If clicking the same bet, just remove it (toggle off)
-      const existingBet = prev.find(b => b.matchId === match.id && b.type === type);
-      if (existingBet) {
-        return filtered;
+      // If clicking the exact same bet, remove it (toggle off)
+      if (prev.length === 1 && prev[0].matchId === match.id && prev[0].type === type) {
+        return [];
       }
       
-      // Add new bet
-      return [...filtered, { matchId: match.id, match, type, odds, selection, market }];
+      // Add new bet (replace any existing bets to enforce single bet only)
+      return [{ matchId: match.id, match, type, odds, selection, market }];
     });
     setIsSlipOpen(true);
   };
@@ -708,7 +704,7 @@ export default function App() {
               className={`flex items-center gap-2 px-3 py-1.5 rounded transition-colors ${isDesktopSlipOpen ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
             >
               <Receipt size={16} />
-              บิลสเต็ป
+              บิลเดิมพัน
               {bets.length > 0 && (
                 <span className={`text-xs font-bold px-1.5 rounded-full ${isDesktopSlipOpen ? 'bg-white text-red-600' : 'bg-red-600 text-white'}`}>
                   {bets.length}
@@ -1187,7 +1183,7 @@ export default function App() {
               {bets.length}
             </span>
           )}
-          <span className="text-[10px] mt-1 font-bold">บิลสเต็ป</span>
+          <span className="text-[10px] mt-1 font-bold">บิลเดิมพัน</span>
         </button>
         {currentUser !== null ? (
           <>
@@ -1809,7 +1805,7 @@ function BetSlip({
                   </div>
                   <h4 className="font-bold text-slate-700 text-lg mb-1">ยังไม่มีรายการกาบอล</h4>
                   <p className="text-xs text-slate-500 max-w-[200px] leading-relaxed">
-                    เลือกคู่บอลที่สนใจจากรายการด้านซ้ายเพื่อเริ่มจัดสเต็ปของคุณ
+                    เลือกคู่บอลที่สนใจจากรายการด้านซ้ายเพื่อเริ่มเดิมพัน
                   </p>
                 </div>
               ) : (
@@ -1827,7 +1823,7 @@ function BetSlip({
                     onClick={() => setIsBetsCollapsed(!isBetsCollapsed)}
                   >
                     <div className="flex items-center gap-2">
-                      <span>สเต็ป {bets.length}</span>
+                      <span>บอลเต็ง</span>
                       {isBetsCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
                     </div>
                     <div className="flex items-center gap-3">
@@ -1898,7 +1894,7 @@ function BetSlip({
                   <span>{selectedHistory.date}</span>
                 </div>
                 <div className="flex justify-between items-center border-b border-slate-300 pb-2">
-                  <span className="font-bold">สเต็ป {selectedHistory.bets.length}</span>
+                  <span className="font-bold">บอลเต็ง</span>
                   <span className="font-bold text-green-700">@{selectedHistory.totalOdds}</span>
                 </div>
                 <div className="flex justify-between text-sm">
@@ -2006,7 +2002,7 @@ function BetSlip({
                     </div>
                     <div className="flex justify-between items-center mb-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm">สเต็ป {item.bets.length}</span>
+                        <span className="font-bold text-sm">บอลเต็ง</span>
                         {item.bets.some(b => notifiedMatches.has(b.matchId)) && item.status === 'pending' && (
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[8px] font-bold bg-yellow-400 text-slate-900 animate-pulse">
                             อัพเดต
@@ -2081,7 +2077,7 @@ function BetSlip({
               disabled={bets.length === 0 || !stake || parseFloat(stake) <= 0}
               className="w-full mt-4 bg-red-600 hover:bg-red-700 disabled:bg-slate-400 text-white font-sans font-bold text-lg py-3 rounded shadow-md transition-colors flex items-center justify-center gap-2 relative z-10"
             >
-              <CheckCircle2 /> ส่งบิลสเต็ป
+              <CheckCircle2 /> ส่งบิลเดิมพัน
             </button>
             
             <div className="text-center mt-4 text-[10px] text-slate-500">
