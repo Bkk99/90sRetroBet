@@ -535,7 +535,7 @@ async function startServer() {
     }
     try {
       const stmt = db.prepare("INSERT INTO users (phone, password, password_plain, line_id, role) VALUES (?, ?, ?, ?, ?)");
-      const role = phone === '0000000000' ? 'admin' : 'user'; // Simple admin setup
+      const role = (phone === '0000000000' || phone === 'admin') ? 'admin' : 'user'; // Simple admin setup
       const info = stmt.run(phone, hashPassword(password), password, lineId || null, role);
       const user = db.prepare("SELECT id, phone, line_id, credit, role FROM users WHERE id = ?").get(info.lastInsertRowid);
       res.json({ user });

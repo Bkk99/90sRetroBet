@@ -614,13 +614,17 @@ export default function App() {
 
   const handleBetClick = (match: Match, type: BetType, odds: number, selection: string, market: string) => {
     setBets(prev => {
-      // If clicking the exact same bet, remove it (toggle off)
-      if (prev.length === 1 && prev[0].matchId === match.id && prev[0].type === type) {
-        return [];
+      // Remove existing bet for this match if any (only 1 bet per match allowed)
+      const filtered = prev.filter(b => b.matchId !== match.id);
+      
+      // If clicking the same bet, just remove it (toggle off)
+      const existingBet = prev.find(b => b.matchId === match.id && b.type === type);
+      if (existingBet) {
+        return filtered;
       }
       
-      // Add new bet (replace any existing bets to enforce single bet only)
-      return [{ matchId: match.id, match, type, odds, selection, market }];
+      // Add new bet
+      return [...filtered, { matchId: match.id, match, type, odds, selection, market }];
     });
     setIsSlipOpen(true);
   };
@@ -1823,7 +1827,7 @@ function BetSlip({
                     onClick={() => setIsBetsCollapsed(!isBetsCollapsed)}
                   >
                     <div className="flex items-center gap-2">
-                      <span>บอลเต็ง</span>
+                      <span>{bets.length > 1 ? `สเต็ป ${bets.length}` : 'บอลเต็ง'}</span>
                       {isBetsCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
                     </div>
                     <div className="flex items-center gap-3">
@@ -1838,43 +1842,49 @@ function BetSlip({
                   </div>
                   
                   <AnimatePresence initial={false}>
-                    {!isBetsCollapsed && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        className="overflow-hidden"
-                      >
-                        {bets.map((bet: SelectedBet) => (
-                          <motion.div 
-                            key={bet.matchId}
-                            initial={{ opacity: 0, x: -20 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            exit={{ opacity: 0, x: 20 }}
-                            className="relative border-b border-dashed border-slate-300 pb-3 pt-2"
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      className="overflow-y-auto max-h-[300px]"
+                    >
+                      {bets.map((bet: SelectedBet) => (
+                        <motion.div 
+                          key={bet.matchId}
+                          initial={{ opacity: 0, x: -20 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          exit={{ opacity: 0, x: 20 }}
+                          className="relative border-b border-dashed border-slate-300 pb-3 pt-2"
+                        >
+                          <button 
+                            onClick={() => removeBet(bet.matchId)}
+                            className="absolute -left-2 top-1 text-red-500 hover:text-red-700 bg-[#fef08a] p-1 z-20 rounded-full"
                           >
-                            <button 
-                              onClick={() => removeBet(bet.matchId)}
-                              className="absolute -left-2 top-1 text-red-500 hover:text-red-700 bg-[#fef08a] p-1 z-20 rounded-full"
-                            >
-                              <X size={16} />
-                            </button>
+                            <X size={16} />
+                          </button>
+                          
+                          {isBetsCollapsed ? (
+                            <div className="pl-5 flex justify-between items-center text-xs">
+                              <span className="truncate">{bet.match.home} vs {bet.match.away}</span>
+                              <span className="font-bold">{bet.odds.toFixed(2)}</span>
+                            </div>
+                          ) : (
                             <div className="pl-5">
                               <div className="text-xs text-slate-600 truncate">{bet.match.home} vs {bet.match.away}</div>
                               <div className="flex justify-between items-end mt-1">
                                 <div>
                                   <div className="font-bold text-sm text-red-700 flex items-center gap-1">
-                                    <CheckCircle2 size={14} /> {bet.selection}
+                                    <CheckCircle2 size={14} /> {bet.market.includes('HDP') ? `${bet.market}: ${bet.selection} (${bet.odds.toFixed(2)})` : bet.selection}
                                   </div>
                                   <div className="text-xs text-slate-500">{bet.market}</div>
                                 </div>
                                 <div className="font-bold text-lg">{bet.odds.toFixed(2)}</div>
                               </div>
                             </div>
-                          </motion.div>
-                        ))}
-                      </motion.div>
-                    )}
+                          )}
+                        </motion.div>
+                      ))}
+                    </motion.div>
                   </AnimatePresence>
                 </div>
               )}
@@ -1894,7 +1904,7 @@ function BetSlip({
                   <span>{selectedHistory.date}</span>
                 </div>
                 <div className="flex justify-between items-center border-b border-slate-300 pb-2">
-                  <span className="font-bold">บอลเต็ง</span>
+                  <span className="font-bold">{selectedHistory.bets.length > 1 ? `สเต็ป ${selectedHistory.bets.length}` : 'บอลเต็ง'}</span>
                   <span className="font-bold text-green-700">@{selectedHistory.totalOdds}</span>
                 </div>
                 <div className="flex justify-between text-sm">
@@ -1914,7 +1924,7 @@ function BetSlip({
                     <div className="flex justify-between items-end mt-1">
                       <div>
                         <div className="font-bold text-sm text-red-700 flex items-center gap-1">
-                          <CheckCircle2 size={14} /> {bet.selection}
+                          <CheckCircle2 size={14} /> {bet.market.includes('HDP') ? `${bet.market}: ${bet.selection} (${bet.odds.toFixed(2)})` : bet.selection}
                         </div>
                         <div className="text-xs text-slate-500">{bet.market}</div>
                       </div>
@@ -2002,7 +2012,7 @@ function BetSlip({
                     </div>
                     <div className="flex justify-between items-center mb-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm">บอลเต็ง</span>
+                        <span className="font-bold text-sm">{item.bets.length > 1 ? `สเต็ป ${item.bets.length}` : 'บอลเต็ง'}</span>
                         {item.bets.some(b => notifiedMatches.has(b.matchId)) && item.status === 'pending' && (
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[8px] font-bold bg-yellow-400 text-slate-900 animate-pulse">
                             อัพเดต
@@ -2028,8 +2038,8 @@ function BetSlip({
           <div className="shrink-0 mt-4">
             <div className="bg-white/50 p-3 rounded border border-slate-300 space-y-3 relative z-10">
               <div className="flex justify-between items-center">
-                <span className="text-sm font-bold">อัตราจ่ายรวม:</span>
-                <span className="text-xl font-bold text-green-700">@{bets.length > 0 ? totalOdds : '0.00'}</span>
+                <span className="text-xs font-bold">อัตราจ่ายรวม:</span>
+                <span className="text-lg font-bold text-green-700">@{bets.length > 0 ? totalOdds : '0.00'}</span>
               </div>
               
               <div>
