@@ -10,7 +10,27 @@ import crypto from "crypto";
 import * as sportService from "./src/services/sportService";
 
 // Database Setup
-const db = new Database('app.db');
+import fs from "fs";
+
+let db: Database.Database;
+try {
+  db = new Database('app.db');
+  // Test the connection
+  db.pragma('integrity_check');
+} catch (error: any) {
+  if (error.message.includes('malformed')) {
+    console.error("Database is corrupted! Attempting to recover by recreating...");
+    const backupName = `app.db.corrupt.${Date.now()}`;
+    if (fs.existsSync('app.db')) {
+      fs.renameSync('app.db', backupName);
+      console.log(`Corrupted database renamed to ${backupName}`);
+    }
+    db = new Database('app.db');
+  } else {
+    throw error;
+  }
+}
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
