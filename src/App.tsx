@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, Users, LogOut, Eye, EyeOff, LayoutDashboard, Menu, Wallet, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
+import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, Users, LogOut, Eye, EyeOff, LayoutDashboard, Menu, Wallet, ArrowUpRight, ArrowDownLeft, Dices } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { searchTeam, getTeamLogo } from './services/sportService';
 
@@ -261,6 +261,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [currentView, setCurrentView] = useState<'main' | 'admin'>('main');
   const [showTopUpModal, setShowTopUpModal] = useState(false);
+  const [showFishPrawnCrab, setShowFishPrawnCrab] = useState(false);
 
   const [lastUpdated, setLastUpdated] = useState<string>(() => {
     const thaiNow = getThaiDate();
@@ -701,6 +702,12 @@ export default function App() {
       <div className="scanlines"></div>
       
       <AnimatePresence>
+        {showFishPrawnCrab && (
+          <FishPrawnCrabModal onClose={() => setShowFishPrawnCrab(false)} />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {selectedMatchDetails && (
           <MatchDetailsModal 
             match={selectedMatchDetails} 
@@ -722,11 +729,13 @@ export default function App() {
           </div>
           
           <div className="hidden md:flex items-center gap-4 text-sm font-mono text-slate-400">
-            <div className="flex items-center gap-1 text-xs text-slate-500 italic">อัพเดตล่าสุด: {lastUpdated}</div>
-            <div className="flex items-center gap-1"><Clock size={16} /> {(() => {
-              const d = getThaiDate();
-              return d.getUTCHours().toString().padStart(2, '0') + ':' + d.getUTCMinutes().toString().padStart(2, '0');
-            })()}</div>
+            <button 
+              onClick={() => setShowFishPrawnCrab(true)}
+              className="flex items-center gap-2 px-3 py-1.5 bg-gradient-to-r from-yellow-600 to-red-600 text-white rounded-lg font-bold text-xs hover:from-yellow-500 hover:to-red-500 transition-all shadow-[0_0_15px_rgba(234,179,8,0.3)] animate-pulse border border-yellow-500/30"
+            >
+              <Dices size={16} />
+              เกมพื้นบ้าน น้ำเต้าปูปลา
+            </button>
             
             {currentUser !== null ? (
               <>
@@ -743,7 +752,7 @@ export default function App() {
                   <User size={16} className="text-slate-300" />
                   <span className="text-slate-300 font-sans text-xs">{currentUser.phone}</span>
                 </div>
-                {currentUser.role === 'admin' && (
+                {(currentUser.role === 'admin' || currentUser.role === 'super_admin' || currentUser.role === 'manager' || currentUser.role === 'staff') && (
                   <button onClick={() => setCurrentView('admin')} className="px-3 py-1 bg-blue-600 text-white rounded font-bold text-xs hover:bg-blue-700">
                     จัดการระบบ
                   </button>
@@ -831,12 +840,6 @@ export default function App() {
             </div>
 
             <div className="space-y-3 pt-2 border-t border-slate-700/50">
-              <div className="flex items-center gap-2">
-                <div className="flex-1 flex gap-2 overflow-x-auto pb-1 scrollbar-hide snap-x items-center">
-                  <span className="text-slate-400 text-sm py-1 pr-1 shrink-0">วันที่:</span>
-                </div>
-              </div>
-              
               <div className="flex gap-2 pb-1 scrollbar-hide snap-x items-center justify-between">
                 <div className="flex gap-2 overflow-x-auto scrollbar-hide snap-x items-center">
                   <span className="text-slate-400 text-sm py-1 pr-1 shrink-0">สถานะ:</span>
@@ -1234,6 +1237,10 @@ export default function App() {
           <Home size={20} />
           <span className="text-[10px] mt-1 font-bold">หน้าแรก</span>
         </button>
+        <button onClick={() => setShowFishPrawnCrab(true)} className="flex flex-col items-center p-3 text-yellow-500">
+          <Dices size={20} />
+          <span className="text-[10px] mt-1 font-bold">น้ำเต้าปูปลา</span>
+        </button>
         <button onClick={() => setIsSlipOpen(!isSlipOpen)} className="flex flex-col items-center p-3 text-slate-400 relative">
           <Receipt size={20} />
           {bets.length > 0 && (
@@ -1245,7 +1252,7 @@ export default function App() {
         </button>
         {currentUser !== null ? (
           <>
-            {currentUser.role === 'admin' && (
+            {(currentUser.role === 'admin' || currentUser.role === 'super_admin' || currentUser.role === 'manager' || currentUser.role === 'staff') && (
               <button onClick={() => setCurrentView('admin')} className={`flex flex-col items-center p-3 ${currentView === 'admin' ? 'text-red-500' : 'text-slate-400'}`}>
                 <Activity size={20} />
                 <span className="text-[10px] mt-1 font-bold">แอดมิน</span>
@@ -1438,6 +1445,12 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
   const [adminPass, setAdminPass] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
+  useEffect(() => {
+    if (currentUser && currentUser.role === 'super_admin') {
+      setAdminAuth(true);
+    }
+  }, [currentUser]);
+
   const togglePasswordVisibility = (userId: number) => {
     setVisiblePasswords(prev => ({
       ...prev,
@@ -1448,21 +1461,32 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
   const fetchData = async () => {
     setLoading(true);
     try {
-      const query = `?adminPhone=${currentUser.phone}`;
-      const [usersRes, statsRes, transRes, logsRes, permRes] = await Promise.all([
-        fetch(`/api/admin/users${query}`),
-        fetch(`/api/admin/stats${query}`),
-        fetch(`/api/admin/transactions${query}`),
-        fetch(`/api/admin/audit-logs${query}`),
-        fetch(`/api/admin/permissions?phone=${currentUser.phone}`)
+      const query = `?adminPhone=${encodeURIComponent(currentUser.phone)}`;
+      
+      const fetchJson = async (url: string) => {
+        const res = await fetch(url);
+        const contentType = res.headers.get("content-type");
+        if (!res.ok) {
+          if (contentType && contentType.includes("application/json")) {
+            const errData = await res.json();
+            throw new Error(errData.error || `Error ${res.status}`);
+          }
+          throw new Error(`Request failed with status ${res.status}`);
+        }
+        if (!contentType || !contentType.includes("application/json")) {
+          throw new Error("Server returned non-JSON response. Check if the API route is correctly defined.");
+        }
+        return res.json();
+      };
+
+      const [usersData, statsData, transData, logsData, permData] = await Promise.all([
+        fetchJson(`/api/admin/users${query}`),
+        fetchJson(`/api/admin/stats${query}`),
+        fetchJson(`/api/admin/transactions${query}`),
+        fetchJson(`/api/admin/audit-logs${query}`),
+        fetchJson(`/api/admin/permissions?phone=${encodeURIComponent(currentUser.phone)}`)
       ]);
       
-      const usersData = await usersRes.json();
-      const statsData = await statsRes.json();
-      const transData = await transRes.json();
-      const logsData = await logsRes.json();
-      const permData = await permRes.json();
-
       setUsers(usersData.users || []);
       setStats(statsData || {});
       setTransactions(transData.transactions || []);
@@ -1475,8 +1499,9 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
           setActiveTab(permData.permissions[0]);
         }
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("AdminPanel: Fetch error:", err);
+      toast.error(err.message || "เกิดข้อผิดพลาดในการดึงข้อมูล");
     } finally {
       setLoading(false);
     }
@@ -1512,7 +1537,7 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
 
   const fetchUserDetails = async (userId: number) => {
     try {
-      const res = await fetch(`/api/admin/user-details/${userId}`);
+      const res = await fetch(`/api/admin/user-details/${userId}?adminPhone=${encodeURIComponent(currentUser.phone)}`);
       if (res.ok) {
         const data = await res.json();
         setSelectedUserDetails(data);
@@ -1545,7 +1570,7 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
         setResettingUser(null);
         setNewPassword('');
         // Refresh user list
-        const usersRes = await fetch('/api/admin/users');
+        const usersRes = await fetch(`/api/admin/users?adminPhone=${encodeURIComponent(currentUser.phone)}`);
         const usersData = await usersRes.json();
         setUsers(usersData.users);
       } else {
@@ -1870,7 +1895,7 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
                         </td>
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3" onClick={e => e.stopPropagation()}>
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${user.status === 'banned' ? 'bg-red-500 text-white' : user.role.includes('admin') ? 'bg-blue-500/20 text-blue-500 border border-blue-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'}`}>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${user.status === 'banned' ? 'bg-red-500 text-white' : (user.role === 'super_admin' || user.role === 'admin' || user.role === 'manager' || user.role === 'staff') ? 'bg-blue-500/20 text-blue-500 border border-blue-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'}`}>
                               {user.status === 'banned' ? 'BANNED' : user.role}
                             </span>
                             {user.role !== 'admin' && user.role !== 'super_admin' && hasPermission('manage_users') && (
@@ -2701,6 +2726,53 @@ function BetSlip({
 
       <div className="receipt-bottom z-10"></div>
     </div>
+  );
+}
+
+function FishPrawnCrabModal({ onClose }: { onClose: () => void }) {
+  return (
+    <>
+      <motion.div 
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+        className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100]"
+      />
+      <motion.div 
+        initial={{ opacity: 0, scale: 0.9, y: 20 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.9, y: 20 }}
+        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[95vw] max-w-4xl aspect-[4/3] bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl z-[101] overflow-hidden flex flex-col"
+      >
+        <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-800/50">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-yellow-500/10 rounded-lg border border-yellow-500/20">
+              <Dices className="text-yellow-500" size={24} />
+            </div>
+            <div>
+              <h3 className="text-xl font-bold text-white leading-none">น้ำเต้าปูปลา</h3>
+              <p className="text-xs text-slate-400 mt-1">เกมพื้นบ้านยอดนิยม</p>
+            </div>
+          </div>
+          <button 
+            onClick={onClose} 
+            className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-full transition-all"
+          >
+            <X size={24} />
+          </button>
+        </div>
+        
+        <div className="flex-1 bg-black relative">
+          <iframe 
+            src="https://cdn.kingmidasgames.net/asia-ig7/thai-fish-prawn-crab-mini/2024-10-28-10-18-30/index.html?disableBalance=&lang=th&params=pl%2FGt5hxiX8OmBriHQlugHyzC7+KMqutoiYsA9yxtHZcX8qzqzZJypIu2sUp+3unXnqdCIDUNFPiafd29LpyWv27dafw6%2Fz+yUh2+iJWICFxWzIfpfaAlFH7Z8R7W2Pit0tuI5XMmEkrlPXpyO%2FhxYggN%2FCgndvGno9Io493LsGe+Unc4rMf0YhBLAfXy5ZG9xqDvWKlLwjfxA+1AyLbdhvCl0tt4NtvenqO+cObmHCs%2FAtinMk1vBFPWzuri5cac+d9e338up3rfhWj8DaWM7ZrQkQGVRk0T7sj4%2FXzk8Ea81VhDvfN2XMQNjNX9ag4GwhIUYu3eg88ZpTyB1leeR4m+818TDSTIe4gAP+1+uY%3D&room=1&test=0" 
+            className="w-full h-full border-none"
+            title="น้ำเต้าปูปลา"
+            allow="autoplay; fullscreen"
+          />
+        </div>
+      </motion.div>
+    </>
   );
 }
 

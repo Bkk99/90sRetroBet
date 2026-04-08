@@ -7,7 +7,7 @@ import https from "https";
 import * as cheerio from "cheerio";
 import Database from "better-sqlite3";
 import crypto from "crypto";
-import * as sportService from "./src/services/sportService.js";
+import * as sportService from "./src/services/sportService";
 
 // Database Setup
 const db = new Database('app.db');
@@ -712,6 +712,12 @@ async function startServer() {
 
   app.get("/api/admin/user-details/:id", (req, res) => {
     const { id } = req.params;
+    const { adminPhone } = req.query;
+    
+    if (!adminPhone || !checkAdminPermission(adminPhone as string, 'users')) {
+      return res.status(403).json({ error: "ไม่มีสิทธิ์เข้าถึง" });
+    }
+
     try {
       const user = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
       const bets = db.prepare("SELECT * FROM bets WHERE user_id = ? ORDER BY created_at DESC LIMIT 50").all();
