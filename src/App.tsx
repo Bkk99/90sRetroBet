@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, LogOut, Eye, EyeOff } from 'lucide-react';
+import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, Users, LogOut, Eye, EyeOff, LayoutDashboard, Menu, Wallet, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
+import { searchTeam, getTeamLogo } from './services/sportService';
 
 // --- Types ---
 type BetType = 'home' | 'away' | 'over' | 'under';
@@ -76,6 +77,9 @@ const NEWS_TICKER = [
   "⭐️ อลัน เชียเรอร์ ซัดแฮตทริกพานิวคาสเซิ่ลถล่มคู่แข่ง"
 ];
 
+// --- Global Cache ---
+const logoCache = new Map<string, string>();
+
 // --- Components ---
 
 const RedMarker = () => (
@@ -100,6 +104,57 @@ const RedMarker = () => (
     />
   </motion.svg>
 );
+
+function TeamLogo({ name, className = "w-8 h-8" }: { name: string, className?: string }) {
+  const [logo, setLogo] = useState<string | null>(() => logoCache.get(name) || null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    if (!name || logo) return;
+    
+    const fetchLogo = async () => {
+      try {
+        // Try to find the team using the search service
+        const team = await searchTeam(name);
+        if (team && team.id) {
+          const logoUrl = await getTeamLogo(team.id);
+          if (logoUrl) {
+            logoCache.set(name, logoUrl);
+            setLogo(logoUrl);
+            return;
+          }
+        }
+        setError(true);
+      } catch (err) {
+        console.error("Error fetching team logo:", err);
+        setError(true);
+      }
+    };
+
+    fetchLogo();
+  }, [name, logo]);
+
+  if (error || !logo) {
+    return (
+      <img 
+        src={`https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=random&color=fff&rounded=true&bold=true&size=32`} 
+        alt={name}
+        className={`${className} rounded-full shadow-sm`}
+        referrerPolicy="no-referrer"
+      />
+    );
+  }
+
+  return (
+    <img 
+      src={logo} 
+      alt={name} 
+      className={`${className} object-contain`} 
+      referrerPolicy="no-referrer"
+      onError={() => setError(true)}
+    />
+  );
+}
 
 function OddsDisplay({ value }: { value: number }) {
   const prevValue = useRef(value);
@@ -150,22 +205,18 @@ function LeagueLogo({ src, alt, fallback }: { src?: string, alt: string, fallbac
 }
 
 function LiveScoreDisplay({ score, className = "" }: { score: string | number, className?: string }) {
-  const prevScore = useRef(score);
-  const [flash, setFlash] = useState(false);
-
-  useEffect(() => {
-    if (score !== prevScore.current) {
-      setFlash(true);
-      prevScore.current = score;
-      const timer = setTimeout(() => setFlash(false), 2000);
-      return () => clearTimeout(timer);
-    }
-  }, [score]);
-
   return (
-    <span className={`${className} transition-all duration-500 ${flash ? 'bg-yellow-400 text-slate-900 px-1 rounded scale-110 inline-block' : ''}`}>
-      {score}
-    </span>
+    <AnimatePresence mode="wait">
+      <motion.span
+        key={score}
+        initial={{ scale: 1, color: "inherit" }}
+        animate={{ scale: [1, 1.2, 1], color: ["inherit", "#facc15", "inherit"] }}
+        transition={{ duration: 0.5 }}
+        className={className}
+      >
+        {score}
+      </motion.span>
+    </AnimatePresence>
   );
 }
 
@@ -240,7 +291,7 @@ export default function App() {
 
   const availableLeagues = [
     "ทั้งหมด",
-    ...Array.from(new Set(leagues.map(l => l.name))).sort((a, b) => a.localeCompare(b))
+    ...Array.from(new Set(leagues.map(l => l.name))).sort((a: any, b: any) => a.localeCompare(b))
   ];
 
   const calculateBetResult = (bet: SelectedBet, score: string): 'win' | 'loss' | 'pending' => {
@@ -649,6 +700,15 @@ export default function App() {
       <Toaster position="top-right" richColors closeButton />
       <div className="scanlines"></div>
       
+      <AnimatePresence>
+        {selectedMatchDetails && (
+          <MatchDetailsModal 
+            match={selectedMatchDetails} 
+            onClose={() => setSelectedMatchDetails(null)} 
+          />
+        )}
+      </AnimatePresence>
+
       {/* Header */}
       <header className="bg-slate-900 border-b border-slate-800 sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
@@ -927,12 +987,7 @@ export default function App() {
                         <div className="flex-1 flex flex-col items-center justify-center w-full">
                           <div className="flex flex-col space-y-3 w-fit">
                             <div className="flex items-center gap-3">
-                              <img 
-                                src={`https://ui-avatars.com/api/?name=${encodeURIComponent(match.home)}&background=random&color=fff&rounded=true&bold=true&size=32`} 
-                                alt={match.home}
-                                className="w-8 h-8 rounded-full shadow-sm"
-                                referrerPolicy="no-referrer"
-                              />
+                              <TeamLogo name={match.home} />
                               <span className={`font-bold text-base ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>
                                 {match.home}
                                 {(match.isLive || match.isFinished) && (
@@ -943,12 +998,7 @@ export default function App() {
                               </span>
                             </div>
                             <div className="flex items-center gap-3">
-                              <img 
-                                src={`https://ui-avatars.com/api/?name=${encodeURIComponent(match.away)}&background=random&color=fff&rounded=true&bold=true&size=32`} 
-                                alt={match.away}
-                                className="w-8 h-8 rounded-full shadow-sm"
-                                referrerPolicy="no-referrer"
-                              />
+                              <TeamLogo name={match.away} />
                               <span className={`font-bold text-base ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>
                                 {match.away}
                                 {(match.isLive || match.isFinished) && (
@@ -1082,6 +1132,8 @@ export default function App() {
                   hasNewFinishedBets={hasNewFinishedBets}
                   setHasNewFinishedBets={setHasNewFinishedBets}
                   notifiedMatches={notifiedMatches}
+                  currentUser={currentUser}
+                  setCurrentUser={setCurrentUser}
                 />
               </div>
             </motion.div>
@@ -1129,6 +1181,8 @@ export default function App() {
                   hasNewFinishedBets={hasNewFinishedBets}
                   setHasNewFinishedBets={setHasNewFinishedBets}
                   notifiedMatches={notifiedMatches}
+                  currentUser={currentUser}
+                  setCurrentUser={setCurrentUser}
                 />
               </div>
             </motion.div>
@@ -1363,40 +1417,110 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
 }
 
 function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: User }) {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'users' | 'transactions' | 'audit'>('dashboard');
   const [users, setUsers] = useState<any[]>([]);
+  const [stats, setStats] = useState<any>({
+    totalMembers: 0,
+    todayDeposits: 0,
+    todayWithdrawals: 0,
+    netProfit: 0
+  });
+  const [transactions, setTransactions] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [resettingUser, setResettingUser] = useState<any | null>(null);
+  const [selectedUserDetails, setSelectedUserDetails] = useState<any | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
   const [visiblePasswords, setVisiblePasswords] = useState<Record<number, boolean>>({});
   const [adminAuth, setAdminAuth] = useState(false);
   const [adminPass, setAdminPass] = useState('');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const togglePasswordVisibility = (userId: number) => {
-    console.log("Toggling visibility for user:", userId);
-    setVisiblePasswords(prev => {
-      const newState = {
-        ...prev,
-        [userId]: !prev[userId]
-      };
-      console.log("New visibility state:", newState);
-      return newState;
-    });
+    setVisiblePasswords(prev => ({
+      ...prev,
+      [userId]: !prev[userId]
+    }));
   };
 
+  const fetchData = async () => {
+    setLoading(true);
+    try {
+      const query = `?adminPhone=${currentUser.phone}`;
+      const [usersRes, statsRes, transRes, logsRes, permRes] = await Promise.all([
+        fetch(`/api/admin/users${query}`),
+        fetch(`/api/admin/stats${query}`),
+        fetch(`/api/admin/transactions${query}`),
+        fetch(`/api/admin/audit-logs${query}`),
+        fetch(`/api/admin/permissions?phone=${currentUser.phone}`)
+      ]);
+      
+      const usersData = await usersRes.json();
+      const statsData = await statsRes.json();
+      const transData = await transRes.json();
+      const logsData = await logsRes.json();
+      const permData = await permRes.json();
+
+      setUsers(usersData.users || []);
+      setStats(statsData || {});
+      setTransactions(transData.transactions || []);
+      setAuditLogs(logsData.logs || []);
+      setPermissions(permData.permissions || []);
+      
+      // Set initial tab based on first available permission
+      if (permData.permissions && permData.permissions.length > 0) {
+        if (!permData.permissions.includes(activeTab)) {
+          setActiveTab(permData.permissions[0]);
+        }
+      }
+    } catch (err) {
+      console.error("AdminPanel: Fetch error:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const hasPermission = (p: string) => permissions.includes(p);
+
   useEffect(() => {
-    fetch('/api/admin/users')
-      .then(res => res.json())
-      .then(data => {
-        console.log("AdminPanel: Fetched users:", data.users);
-        setUsers(data.users);
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error("AdminPanel: Fetch error:", err);
-        setLoading(false);
+    if (!adminAuth) return;
+    fetchData();
+  }, [adminAuth]);
+
+  const handleToggleBan = async (user: any) => {
+    const newStatus = user.status === 'banned' ? 'active' : 'banned';
+    try {
+      const res = await fetch('/api/admin/toggle-ban', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          adminPhone: currentUser.phone,
+          userId: user.id,
+          status: newStatus
+        })
       });
-  }, []);
+      if (res.ok) {
+        toast.success(`${newStatus === 'banned' ? 'แบน' : 'ปลดแบน'} ผู้ใช้ ${user.phone} สำเร็จ`);
+        fetchData();
+      }
+    } catch (err) {
+      toast.error("เกิดข้อผิดพลาด");
+    }
+  };
+
+  const fetchUserDetails = async (userId: number) => {
+    try {
+      const res = await fetch(`/api/admin/user-details/${userId}`);
+      if (res.ok) {
+        const data = await res.json();
+        setSelectedUserDetails(data);
+      }
+    } catch (err) {
+      toast.error("ไม่สามารถโหลดรายละเอียดผู้ใช้ได้");
+    }
+  };
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1417,24 +1541,18 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
       const data = await res.json();
       
       if (res.ok) {
-      setTimeout(() => {
         toast.success(`รีเซ็ทรหัสผ่านสำหรับเบอร์ ${resettingUser.phone} สำเร็จ`);
-      }, 0);
-      setResettingUser(null);
+        setResettingUser(null);
         setNewPassword('');
-        // Refresh user list to get updated password
-        fetch('/api/admin/users')
-          .then(res => res.json())
-          .then(data => setUsers(data.users));
+        // Refresh user list
+        const usersRes = await fetch('/api/admin/users');
+        const usersData = await usersRes.json();
+        setUsers(usersData.users);
       } else {
-      setTimeout(() => {
         toast.error(data.error || "เกิดข้อผิดพลาด");
-      }, 0);
       }
     } catch (err) {
-      setTimeout(() => {
-        toast.error("เกิดข้อผิดพลาดในการเชื่อมต่อ");
-      }, 0);
+      toast.error("เกิดข้อผิดพลาดในการเชื่อมต่อ");
     } finally {
       setResetLoading(false);
     }
@@ -1442,165 +1560,574 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
 
   if (!adminAuth) {
     return (
-      <div className="max-w-md mx-auto px-4 py-12">
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
-          <h2 className="text-xl font-bold text-white mb-4">กรุณากรอกรหัสผ่าน Admin</h2>
-          <input 
-            type="text" 
-            value={adminPass}
-            onChange={(e) => setAdminPass(e.target.value)}
-            className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white mb-4"
-            placeholder="รหัสผ่าน Admin"
-          />
-          <button 
-            onClick={() => {
-              if (adminPass === 'Bankk2599++') { // รหัสผ่านใหม่
-                setAdminAuth(true);
-              } else {
-                toast.error('รหัสผ่านไม่ถูกต้อง');
-              }
-            }}
-            className="w-full px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-          >
-            เข้าสู่ระบบ Admin
-          </button>
-        </div>
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="max-w-md w-full"
+        >
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl">
+            <div className="flex justify-center mb-6">
+              <div className="w-16 h-16 bg-red-500/10 rounded-2xl flex items-center justify-center border border-red-500/20">
+                <User size={32} className="text-red-500" />
+              </div>
+            </div>
+            <h2 className="text-2xl font-bold text-white text-center mb-2">Admin Authentication</h2>
+            <p className="text-slate-400 text-center mb-8 text-sm">กรุณากรอกรหัสผ่านเพื่อเข้าสู่ระบบหลังบ้าน</p>
+            
+            <div className="space-y-4">
+              <div className="relative">
+                <LogIn className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
+                <input 
+                  type="password" 
+                  value={adminPass}
+                  onChange={(e) => setAdminPass(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && adminPass === 'Bankk2599++') setAdminAuth(true);
+                  }}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-10 pr-4 py-3 text-white focus:ring-2 focus:ring-red-500 outline-none transition-all"
+                  placeholder="รหัสผ่าน Admin"
+                />
+              </div>
+              <button 
+                onClick={() => {
+                  if (adminPass === 'Bankk2599++') {
+                    setAdminAuth(true);
+                  } else {
+                    toast.error('รหัสผ่านไม่ถูกต้อง');
+                  }
+                }}
+                className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20"
+              >
+                เข้าสู่ระบบ
+              </button>
+              <button 
+                onClick={onBack}
+                className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-all"
+              >
+                กลับหน้าหลัก
+              </button>
+            </div>
+          </div>
+        </motion.div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-2xl font-bold text-white flex items-center gap-2">
-          <User size={24} className="text-red-500" />
-          ระบบหลังบ้าน (Admin)
-        </h2>
-        <button onClick={onBack} className="px-4 py-2 bg-slate-800 text-white rounded hover:bg-slate-700 transition-colors">
-          กลับหน้าหลัก
-        </button>
-      </div>
-
-      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-        <div className="p-4 border-b border-slate-800 bg-slate-800/50">
-          <h3 className="font-bold text-white">ข้อมูลลูกค้าทั้งหมด ({users.length} บัญชี)</h3>
+    <div className="min-h-screen bg-slate-950 flex text-slate-300">
+      {/* Sidebar */}
+      <aside className={`${sidebarOpen ? 'w-64' : 'w-20'} bg-slate-900 border-r border-slate-800 transition-all duration-300 flex flex-col z-50`}>
+        <div className="p-6 flex items-center gap-3 border-b border-slate-800">
+          <div className="w-8 h-8 bg-red-600 rounded-lg flex items-center justify-center shrink-0">
+            <Trophy size={18} className="text-white" />
+          </div>
+          {sidebarOpen && <span className="font-bold text-white truncate">ADMIN PANEL</span>}
         </div>
-        
-        {loading ? (
-          <div className="p-8 text-center text-slate-400">กำลังโหลดข้อมูล...</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-300">
-              <thead className="bg-slate-800 text-slate-400 uppercase text-xs">
-                <tr>
-                  <th className="px-4 py-3">ID</th>
-                  <th className="px-4 py-3">เบอร์โทรศัพท์</th>
-                  <th className="px-4 py-3">รหัสผ่าน</th>
-                  <th className="px-4 py-3">Line ID</th>
-                  <th className="px-4 py-3">เครดิต</th>
-                  <th className="px-4 py-3">สถานะ</th>
-                  <th className="px-4 py-3">วันที่สมัคร</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800">
-                {users.map((user) => (
-                  <tr key={user.id} className="hover:bg-slate-800/50 transition-colors">
-                    <td className="px-4 py-3 font-mono">{user.id}</td>
-                    <td className="px-4 py-3 font-bold text-white">{user.phone}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-col gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono bg-slate-800 px-2 py-1 rounded text-slate-300 min-w-[80px] text-center">
-                            {visiblePasswords[user.id] ? (user.password_plain || 'ไม่พบข้อมูล') : '******'}
-                          </span>
-                          <button 
-                            onClick={() => togglePasswordVisibility(user.id)}
-                            className="text-slate-400 hover:text-white transition-colors p-1"
-                            title={visiblePasswords[user.id] ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
-                          >
-                            {visiblePasswords[user.id] ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
+
+        <nav className="flex-1 p-4 space-y-2">
+          {hasPermission('dashboard') && (
+            <button 
+              onClick={() => setActiveTab('dashboard')}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'dashboard' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+            >
+              <LayoutDashboard size={20} />
+              {sidebarOpen && <span className="font-medium">แดชบอร์ด</span>}
+            </button>
+          )}
+          {hasPermission('users') && (
+            <button 
+              onClick={() => setActiveTab('users')}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'users' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+            >
+              <Users size={20} />
+              {sidebarOpen && <span className="font-medium">จัดการสมาชิก</span>}
+            </button>
+          )}
+          {hasPermission('transactions') && (
+            <button 
+              onClick={() => setActiveTab('transactions')}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'transactions' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+            >
+              <History size={20} />
+              {sidebarOpen && <span className="font-medium">ประวัติธุรกรรม</span>}
+            </button>
+          )}
+          {hasPermission('audit') && (
+            <button 
+              onClick={() => setActiveTab('audit')}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'audit' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+            >
+              <Clock size={20} />
+              {sidebarOpen && <span className="font-medium">Audit Log</span>}
+            </button>
+          )}
+        </nav>
+
+        <div className="p-4 border-t border-slate-800">
+          <button 
+            onClick={onBack}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-800 text-slate-400 transition-all"
+          >
+            <LogOut size={20} />
+            {sidebarOpen && <span className="font-medium">ออกจากระบบ</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 flex flex-col h-screen overflow-hidden">
+        {/* Header */}
+        <header className="h-16 bg-slate-900/50 backdrop-blur-md border-b border-slate-800 flex items-center justify-between px-6 shrink-0">
+          <button 
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            className="p-2 hover:bg-slate-800 rounded-lg transition-colors"
+          >
+            <Menu size={20} />
+          </button>
+          <div className="flex items-center gap-4">
+            <div className="text-right hidden sm:block">
+              <div className="text-sm font-bold text-white">{currentUser.phone}</div>
+              <div className="text-[10px] text-red-500 uppercase font-bold tracking-widest">Administrator</div>
+            </div>
+            <div className="w-10 h-10 bg-slate-800 rounded-full border border-slate-700 flex items-center justify-center">
+              <User size={20} className="text-slate-400" />
+            </div>
+          </div>
+        </header>
+
+        {/* Content Area */}
+        <div className="flex-1 overflow-y-auto p-6">
+          {activeTab === 'dashboard' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="w-12 h-12 bg-blue-500/10 rounded-xl flex items-center justify-center border border-blue-500/20">
+                      <Users size={24} className="text-blue-500" />
+                    </div>
+                  </div>
+                  <div className="text-slate-400 text-sm font-medium mb-1">สมาชิกทั้งหมด</div>
+                  <div className="text-3xl font-bold text-white">{stats.totalMembers.toLocaleString()}</div>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="w-12 h-12 bg-green-500/10 rounded-xl flex items-center justify-center border border-green-500/20">
+                      <ArrowUpRight size={24} className="text-green-500" />
+                    </div>
+                  </div>
+                  <div className="text-slate-400 text-sm font-medium mb-1">ฝากวันนี้</div>
+                  <div className="text-3xl font-bold text-green-500">+{stats.todayDeposits.toLocaleString()} ฿</div>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="w-12 h-12 bg-red-500/10 rounded-xl flex items-center justify-center border border-red-500/20">
+                      <ArrowDownLeft size={24} className="text-red-500" />
+                    </div>
+                  </div>
+                  <div className="text-slate-400 text-sm font-medium mb-1">ถอนวันนี้</div>
+                  <div className="text-3xl font-bold text-red-500">-{stats.todayWithdrawals.toLocaleString()} ฿</div>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="w-12 h-12 bg-yellow-500/10 rounded-xl flex items-center justify-center border border-yellow-500/20">
+                      <Wallet size={24} className="text-yellow-500" />
+                    </div>
+                  </div>
+                  <div className="text-slate-400 text-sm font-medium mb-1">กำไรสุทธิ</div>
+                  <div className={`text-3xl font-bold ${stats.netProfit >= 0 ? 'text-green-500' : 'text-red-500'}`}>
+                    {stats.netProfit.toLocaleString()} ฿
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+                  <div className="p-4 border-b border-slate-800 bg-slate-800/30 flex items-center justify-between">
+                    <h3 className="font-bold text-white">สมาชิกใหม่ล่าสุด</h3>
+                    <button onClick={() => setActiveTab('users')} className="text-xs text-red-500 font-bold hover:underline">ดูทั้งหมด</button>
+                  </div>
+                  <div className="divide-y divide-slate-800">
+                    {users.slice(0, 5).map(user => (
+                      <div key={user.id} className="p-4 flex items-center justify-between hover:bg-slate-800/50 transition-colors">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 bg-slate-800 rounded-full flex items-center justify-center border border-slate-700">
+                            <User size={18} className="text-slate-500" />
+                          </div>
+                          <div>
+                            <div className="text-sm font-bold text-white">{user.phone}</div>
+                            <div className="text-[10px] text-slate-500">{new Date(user.created_at).toLocaleDateString('th-TH')}</div>
+                          </div>
                         </div>
-                        <button 
-                          onClick={() => setResettingUser(user)}
-                          className="px-2 py-1 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded text-xs transition-colors w-fit"
-                        >
-                          รีเซ็ทรหัสผ่าน
-                        </button>
+                        <div className="text-right">
+                          <div className="text-sm font-bold text-green-500">{user.credit.toLocaleString()} ฿</div>
+                        </div>
                       </div>
-                    </td>
-                    <td className="px-4 py-3">{user.line_id || '-'}</td>
-                    <td className="px-4 py-3 text-green-400 font-bold">{user.credit.toLocaleString()} ฿</td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded text-xs font-bold ${user.role === 'admin' ? 'bg-blue-500/20 text-blue-400' : 'bg-slate-700 text-slate-300'}`}>
-                        {user.role}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-slate-400">
-                      {new Date(user.created_at).toLocaleString('th-TH')}
-                    </td>
-                  </tr>
-                ))}
-                {users.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">ไม่พบข้อมูลลูกค้า</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+                  <div className="p-4 border-b border-slate-800 bg-slate-800/30 flex items-center justify-between">
+                    <h3 className="font-bold text-white">ธุรกรรมล่าสุด</h3>
+                    <button onClick={() => setActiveTab('transactions')} className="text-xs text-red-500 font-bold hover:underline">ดูทั้งหมด</button>
+                  </div>
+                  <div className="divide-y divide-slate-800">
+                    {transactions.slice(0, 5).map(tx => (
+                      <div key={tx.id} className="p-4 flex items-center justify-between hover:bg-slate-800/50 transition-colors">
+                        <div className="flex items-center gap-3">
+                          <div className={`w-10 h-10 rounded-full flex items-center justify-center border ${tx.type === 'deposit' ? 'bg-green-500/10 border-green-500/20' : 'bg-red-500/10 border-red-500/20'}`}>
+                            {tx.type === 'deposit' ? <ArrowUpRight size={18} className="text-green-500" /> : <ArrowDownLeft size={18} className="text-red-500" />}
+                          </div>
+                          <div>
+                            <div className="text-sm font-bold text-white">{tx.phone}</div>
+                            <div className="text-[10px] text-slate-500">{new Date(tx.created_at).toLocaleString('th-TH')}</div>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className={`text-sm font-bold ${tx.type === 'deposit' ? 'text-green-500' : 'text-red-500'}`}>
+                            {tx.type === 'deposit' ? '+' : '-'}{tx.amount.toLocaleString()} ฿
+                          </div>
+                          <div className="text-[10px] text-slate-500 uppercase">{tx.type}</div>
+                        </div>
+                      </div>
+                    ))}
+                    {transactions.length === 0 && (
+                      <div className="p-8 text-center text-slate-500 text-sm">ยังไม่มีรายการธุรกรรม</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'users' && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+              <div className="p-4 border-b border-slate-800 bg-slate-800/30 flex items-center justify-between">
+                <h3 className="font-bold text-white">จัดการสมาชิกทั้งหมด ({users.length})</h3>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
+                  <input 
+                    type="text" 
+                    placeholder="ค้นหาเบอร์โทรศัพท์..." 
+                    className="bg-slate-800 border border-slate-700 rounded-lg pl-9 pr-4 py-1.5 text-xs text-white outline-none focus:ring-1 focus:ring-red-500"
+                  />
+                </div>
+              </div>
+              
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm text-slate-300">
+                  <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+                    <tr>
+                      <th className="px-6 py-4">ID</th>
+                      <th className="px-6 py-4">เบอร์โทรศัพท์</th>
+                      <th className="px-6 py-4">รหัสผ่าน</th>
+                      <th className="px-6 py-4">เครดิต</th>
+                      <th className="px-6 py-4">สถานะ</th>
+                      <th className="px-6 py-4">วันที่สมัคร</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {users.map((user) => (
+                      <tr 
+                        key={user.id} 
+                        className="hover:bg-slate-800/30 transition-colors cursor-pointer"
+                        onClick={() => fetchUserDetails(user.id)}
+                      >
+                        <td className="px-6 py-4 font-mono text-xs text-slate-500">#{user.id}</td>
+                        <td className="px-6 py-4">
+                          <div className="font-bold text-white">{user.phone}</div>
+                          <div className="text-[10px] text-slate-500">Line: {user.line_id || '-'}</div>
+                        </td>
+                        <td className="px-6 py-4">
+                          <div className="flex flex-col gap-2" onClick={e => e.stopPropagation()}>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono bg-slate-800 px-2 py-1 rounded text-slate-300 min-w-[80px] text-center text-xs">
+                                {visiblePasswords[user.id] ? (user.password_plain || '******') : '******'}
+                              </span>
+                              <button 
+                                onClick={() => togglePasswordVisibility(user.id)}
+                                className="text-slate-500 hover:text-white transition-colors p-1"
+                              >
+                                {visiblePasswords[user.id] ? <EyeOff size={14} /> : <Eye size={14} />}
+                              </button>
+                            </div>
+                            {hasPermission('manage_users') && (
+                              <button 
+                                onClick={() => setResettingUser(user)}
+                                className="text-[10px] text-red-500 font-bold hover:underline text-left"
+                              >
+                                รีเซ็ทรหัสผ่าน
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4">
+                          <div className="font-bold text-green-500">{user.credit.toLocaleString()} ฿</div>
+                        </td>
+                        <td className="px-6 py-4">
+                          <div className="flex items-center gap-3" onClick={e => e.stopPropagation()}>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${user.status === 'banned' ? 'bg-red-500 text-white' : user.role.includes('admin') ? 'bg-blue-500/20 text-blue-500 border border-blue-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'}`}>
+                              {user.status === 'banned' ? 'BANNED' : user.role}
+                            </span>
+                            {user.role !== 'admin' && user.role !== 'super_admin' && hasPermission('manage_users') && (
+                              <button 
+                                onClick={() => handleToggleBan(user)}
+                                className={`p-1.5 rounded-lg transition-colors ${user.status === 'banned' ? 'bg-green-500/10 text-green-500 hover:bg-green-500/20' : 'bg-red-500/10 text-red-500 hover:bg-red-500/20'}`}
+                                title={user.status === 'banned' ? 'ปลดแบน' : 'แบนผู้ใช้'}
+                              >
+                                {user.status === 'banned' ? <Check size={14} /> : <Trash2 size={14} />}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-xs text-slate-500">
+                          {new Date(user.created_at).toLocaleString('th-TH')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'transactions' && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+              <div className="p-4 border-b border-slate-800 bg-slate-800/30">
+                <h3 className="font-bold text-white">ประวัติธุรกรรมล่าสุด</h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm text-slate-300">
+                  <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+                    <tr>
+                      <th className="px-6 py-4">ID</th>
+                      <th className="px-6 py-4">ผู้ใช้งาน</th>
+                      <th className="px-6 py-4">ประเภท</th>
+                      <th className="px-6 py-4">จำนวนเงิน</th>
+                      <th className="px-6 py-4">สถานะ</th>
+                      <th className="px-6 py-4">เวลา</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {transactions.map((tx) => (
+                      <tr key={tx.id} className="hover:bg-slate-800/30 transition-colors">
+                        <td className="px-6 py-4 font-mono text-xs text-slate-500">#{tx.id}</td>
+                        <td className="px-6 py-4 font-bold text-white">{tx.phone}</td>
+                        <td className="px-6 py-4">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${tx.type === 'deposit' ? 'text-green-500 bg-green-500/10' : 'text-red-500 bg-red-500/10'}`}>
+                            {tx.type === 'deposit' ? 'ฝากเงิน' : 'ถอนเงิน'}
+                          </span>
+                        </td>
+                        <td className={`px-6 py-4 font-bold ${tx.type === 'deposit' ? 'text-green-500' : 'text-red-500'}`}>
+                          {tx.type === 'deposit' ? '+' : '-'}{tx.amount.toLocaleString()} ฿
+                        </td>
+                        <td className="px-6 py-4">
+                          <span className="px-2 py-0.5 bg-slate-800 text-slate-400 rounded text-[10px] font-bold uppercase">
+                            {tx.status}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-xs text-slate-500">
+                          {new Date(tx.created_at).toLocaleString('th-TH')}
+                        </td>
+                      </tr>
+                    ))}
+                    {transactions.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-6 py-12 text-center text-slate-500">ไม่พบข้อมูลธุรกรรม</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {activeTab === 'audit' && (
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+              <div className="p-4 border-b border-slate-800 bg-slate-800/30">
+                <h3 className="font-bold text-white">Audit Log (ประวัติการทำงานของ Admin)</h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm text-slate-300">
+                  <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+                    <tr>
+                      <th className="px-6 py-4">เวลา</th>
+                      <th className="px-6 py-4">Admin</th>
+                      <th className="px-6 py-4">การกระทำ</th>
+                      <th className="px-6 py-4">เป้าหมาย</th>
+                      <th className="px-6 py-4">รายละเอียด</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {auditLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-800/30 transition-colors">
+                        <td className="px-6 py-4 text-xs text-slate-500">
+                          {new Date(log.created_at).toLocaleString('th-TH')}
+                        </td>
+                        <td className="px-6 py-4 font-bold text-white">{log.admin_phone}</td>
+                        <td className="px-6 py-4">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            log.action.includes('BAN') ? 'bg-red-500/20 text-red-500' : 
+                            log.action.includes('CREDIT') ? 'bg-green-500/20 text-green-500' : 
+                            'bg-blue-500/20 text-blue-500'
+                          }`}>
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-xs">
+                          {log.target_type} ({log.target_id})
+                        </td>
+                        <td className="px-6 py-4 text-xs text-slate-400">
+                          {log.details}
+                        </td>
+                      </tr>
+                    ))}
+                    {auditLogs.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-6 py-12 text-center text-slate-500">ไม่พบประวัติการทำงาน</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* User Details Modal */}
+      <AnimatePresence>
+        {selectedUserDetails && (
+          <div className="fixed inset-0 bg-black/90 backdrop-blur-sm z-[110] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col"
+            >
+              <div className="p-6 border-b border-slate-800 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-4">
+                  <div className="w-12 h-12 bg-slate-800 rounded-full flex items-center justify-center border border-slate-700">
+                    <User size={24} className="text-slate-400" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-white text-xl">{selectedUserDetails.user.phone}</h3>
+                    <div className="text-xs text-slate-500">ID: #{selectedUserDetails.user.id} | สมัครเมื่อ: {new Date(selectedUserDetails.user.created_at).toLocaleDateString('th-TH')}</div>
+                  </div>
+                </div>
+                <button onClick={() => setSelectedUserDetails(null)} className="p-2 hover:bg-slate-800 rounded-full transition-colors">
+                  <X size={24} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-6 space-y-8">
+                {/* Stats Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700">
+                    <div className="text-slate-500 text-xs font-bold uppercase mb-1">เครดิตคงเหลือ</div>
+                    <div className="text-2xl font-bold text-green-500">{selectedUserDetails.user.credit.toLocaleString()} ฿</div>
+                  </div>
+                  <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700">
+                    <div className="text-slate-500 text-xs font-bold uppercase mb-1">ยอดเดิมพันทั้งหมด</div>
+                    <div className="text-2xl font-bold text-white">{selectedUserDetails.bets.length} บิล</div>
+                  </div>
+                  <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700">
+                    <div className="text-slate-500 text-xs font-bold uppercase mb-1">สถานะบัญชี</div>
+                    <div className={`text-2xl font-bold ${selectedUserDetails.user.status === 'banned' ? 'text-red-500' : 'text-blue-500'}`}>
+                      {selectedUserDetails.user.status.toUpperCase()}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Tabs for Details */}
+                <div className="space-y-6">
+                  <div className="border-b border-slate-800 flex gap-8">
+                    <button className="pb-4 border-b-2 border-red-500 text-red-500 font-bold text-sm">ประวัติการเดิมพัน</button>
+                    <button className="pb-4 text-slate-500 font-bold text-sm hover:text-white transition-colors">ประวัติธุรกรรม</button>
+                    <button className="pb-4 text-slate-500 font-bold text-sm hover:text-white transition-colors">โปรโมชั่น</button>
+                  </div>
+
+                  <div className="space-y-4">
+                    {selectedUserDetails.bets.map((bet: any) => (
+                      <div key={bet.id} className="bg-slate-800/30 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
+                        <div>
+                          <div className="text-xs text-slate-500 mb-1">{new Date(bet.created_at).toLocaleString('th-TH')}</div>
+                          <div className="font-bold text-white">เดิมพัน: {bet.stake.toLocaleString()} ฿ | อัตราจ่าย: @{bet.odds}</div>
+                        </div>
+                        <div className="text-right">
+                          <div className={`font-bold ${bet.status === 'win' ? 'text-green-500' : bet.status === 'loss' ? 'text-red-500' : 'text-blue-500'}`}>
+                            {bet.status === 'win' ? `ชนะ: +${bet.potential_win.toLocaleString()} ฿` : bet.status === 'loss' ? 'แพ้' : 'รอผล'}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    {selectedUserDetails.bets.length === 0 && (
+                      <div className="text-center py-8 text-slate-500">ไม่พบประวัติการเดิมพัน</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </motion.div>
           </div>
         )}
-      </div>
+      </AnimatePresence>
 
       {/* Reset Password Modal */}
       <AnimatePresence>
         {resettingUser && (
-          <>
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
             <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setResettingUser(null)}
-              className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50"
-            />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-sm bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden"
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden"
             >
-              <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-800/50">
-                <h3 className="text-lg font-bold text-white">รีเซ็ทรหัสผ่าน</h3>
-                <button onClick={() => setResettingUser(null)} className="text-slate-400 hover:text-white transition-colors">
+              <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+                <h3 className="font-bold text-white">รีเซ็ทรหัสผ่าน</h3>
+                <button onClick={() => setResettingUser(null)} className="p-2 hover:bg-slate-800 rounded-full transition-colors">
                   <X size={20} />
                 </button>
               </div>
-              
               <form onSubmit={handleResetPassword} className="p-6 space-y-4">
                 <div>
-                  <label className="block text-sm font-bold text-slate-400 mb-1">
-                    ตั้งรหัสผ่านใหม่สำหรับเบอร์ <span className="text-white">{resettingUser.phone}</span>
-                  </label>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-2">เบอร์โทรศัพท์</label>
+                  <div className="bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-400 font-bold">
+                    {resettingUser.phone}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-2">รหัสผ่านใหม่</label>
                   <input 
                     type="text" 
-                    required
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-white focus:outline-none focus:border-red-500 transition-colors"
-                    placeholder="รหัสผ่านใหม่"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                    placeholder="กรอกรหัสผ่านใหม่"
+                    required
                   />
                 </div>
-                
-                <button 
-                  type="submit" 
-                  disabled={resetLoading || !newPassword}
-                  className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded font-bold transition-colors disabled:opacity-50 mt-4"
-                >
-                  {resetLoading ? 'กำลังบันทึก...' : 'ยืนยันการเปลี่ยนรหัสผ่าน'}
-                </button>
+                <div className="flex gap-3 pt-2">
+                  <button 
+                    type="button"
+                    onClick={() => setResettingUser(null)}
+                    className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-all"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button 
+                    type="submit"
+                    disabled={resetLoading}
+                    className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all flex items-center justify-center gap-2"
+                  >
+                    {resetLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div> : 'ยืนยัน'}
+                  </button>
+                </div>
               </form>
             </motion.div>
-          </>
+          </div>
         )}
       </AnimatePresence>
     </div>
@@ -1622,23 +2149,70 @@ function BetSlip({
   setActiveTab,
   hasNewFinishedBets,
   setHasNewFinishedBets,
-  notifiedMatches
-}: any) {
+  notifiedMatches,
+  currentUser,
+  setCurrentUser
+}: {
+  bets: SelectedBet[],
+  removeBet: (id: string) => void,
+  clearAllBets: () => void,
+  stake: string,
+  setStake: (val: string) => void,
+  totalOdds: string,
+  potentialWin: string,
+  betHistory: any[],
+  setBetHistory: React.Dispatch<React.SetStateAction<any[]>>,
+  activeTab: 'current' | 'history',
+  setActiveTab: (tab: 'current' | 'history') => void,
+  hasNewFinishedBets: boolean,
+  setHasNewFinishedBets: (val: boolean) => void,
+  notifiedMatches: Set<string>,
+  currentUser: User | null,
+  setCurrentUser: React.Dispatch<React.SetStateAction<User | null>>
+}) {
   const [showSuccess, setShowSuccess] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [selectedHistory, setSelectedHistory] = useState<BetHistoryItem | null>(null);
   const [isBetsCollapsed, setIsBetsCollapsed] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const [historyFilter, setHistoryFilter] = useState<'all' | 'win' | 'loss' | 'pending'>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
-  const filteredHistory = betHistory.filter((item: BetHistoryItem) => {
+  const fetchHistory = async () => {
+    if (!currentUser) return;
+    try {
+      const res = await fetch(`/api/bets/history/${currentUser.id}`);
+      if (res.ok) {
+        const data = await res.json();
+        setBetHistory(data.history || []);
+      }
+    } catch (err) {
+      console.error("Failed to fetch history:", err);
+    }
+  };
+
+  useEffect(() => {
+    if (currentUser) {
+      fetchHistory();
+    }
+  }, [currentUser]);
+
+  const filteredHistory = betHistory.filter((item: any) => {
     const matchesStatus = historyFilter === 'all' || item.status === historyFilter;
     
-    // Parse date from "DD/MM/YYYY HH:mm:ss" to "YYYY-MM-DD" for comparison
-    const dateParts = item.date.split(' ')[0].split('/');
-    const itemDate = new Date(`${dateParts[2]}-${dateParts[1]}-${dateParts[0]}`);
+    // Parse date from "DD/MM/YYYY HH:mm:ss" or ISO string
+    const dateStr = item.date || item.created_at;
+    if (!dateStr) return matchesStatus;
+
+    let itemDate: Date;
+    if (dateStr.includes('/')) {
+      const dateParts = dateStr.split(' ')[0].split('/');
+      itemDate = new Date(`${dateParts[2]}-${dateParts[1]}-${dateParts[0]}`);
+    } else {
+      itemDate = new Date(dateStr);
+    }
     
     const matchesStartDate = !startDate || itemDate >= new Date(startDate);
     const matchesEndDate = !endDate || itemDate <= new Date(endDate);
@@ -1646,29 +2220,56 @@ function BetSlip({
     return matchesStatus && matchesStartDate && matchesEndDate;
   });
 
-  const handleSubmit = () => {
-    const newHistoryItem: BetHistoryItem = {
-      id: Math.random().toString(36).substr(2, 9),
-      date: (() => {
-        const d = getThaiDate();
-        return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
-      })(),
-      bets: [...bets],
-      stake,
-      totalOdds,
-      potentialWin,
-      status: 'pending'
-    };
-    
-    setBetHistory([newHistoryItem, ...betHistory]);
-    setShowSuccess(true);
-    
-    setTimeout(() => {
-      setShowSuccess(false);
-      clearAllBets();
-      setStake("100");
-      setActiveTab('history');
-    }, 2000);
+  const handleSubmit = async () => {
+    if (!currentUser) {
+      toast.error("กรุณาเข้าสู่ระบบก่อนวางเดิมพัน");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch('/api/bets/place', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser.id,
+          bets: bets.map(b => ({
+            matchId: b.matchId,
+            type: b.type,
+            odds: b.odds,
+            selection: b.selection,
+            market: b.market,
+            match: {
+              home: b.match.home,
+              away: b.match.away
+            }
+          })),
+          stake: parseFloat(stake),
+          odds: parseFloat(totalOdds),
+          potentialWin: parseFloat(potentialWin)
+        })
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        setCurrentUser({ ...currentUser, credit: data.newCredit });
+        setShowSuccess(true);
+        fetchHistory();
+        
+        setTimeout(() => {
+          setShowSuccess(false);
+          clearAllBets();
+          setStake("100");
+          setActiveTab('history');
+        }, 2000);
+      } else {
+        toast.error(data.error || "เกิดข้อผิดพลาด");
+      }
+    } catch (err) {
+      toast.error("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -2106,6 +2707,8 @@ function BetSlip({
 function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => void }) {
   const [newsData, setNewsData] = useState<any>(null);
   const [loadingNews, setLoadingNews] = useState(true);
+  const [ratings, setRatings] = useState<any>(null);
+  const [loadingRatings, setLoadingRatings] = useState(true);
 
   useEffect(() => {
     // Simulate fetching data from a sports news API
@@ -2121,8 +2724,26 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
       setLoadingNews(false);
     }, 800);
 
+    // Fetch real player ratings from SportAPI7
+    const fetchRatings = async () => {
+      setLoadingRatings(true);
+      try {
+        const res = await fetch(`/api/player-ratings?playerId=817181&tournamentId=132&seasonId=65360`);
+        if (res.ok) {
+          const data = await res.json();
+          setRatings(data);
+        }
+      } catch (err) {
+        console.error("Error fetching ratings:", err);
+      } finally {
+        setLoadingRatings(false);
+      }
+    };
+
+    fetchRatings();
+
     return () => clearTimeout(timer);
-  }, [match.home, match.away]);
+  }, [match.home, match.away, match.id]);
 
   // Mock data generation if not present
   const stats = {
@@ -2200,12 +2821,7 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
           {/* Score/Teams */}
           <div className="flex justify-between items-center mb-8">
             <div className="text-center flex-1 flex flex-col items-center">
-              <img 
-                src={`https://ui-avatars.com/api/?name=${encodeURIComponent(match.home)}&background=random&color=fff&rounded=true&bold=true&size=64`} 
-                alt={match.home}
-                className="w-16 h-16 rounded-full shadow-lg mb-3 border-2 border-slate-700"
-                referrerPolicy="no-referrer"
-              />
+              <TeamLogo name={match.home} className="w-16 h-16" />
               <div className={`text-2xl font-bold mb-3 ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>{match.home}</div>
               <div className="text-[10px] text-slate-500 uppercase font-bold mb-2 tracking-widest">ฟอร์ม 5 นัดหลังสุด</div>
               <div className="flex justify-center items-center">
@@ -2248,12 +2864,7 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
             </div>
 
             <div className="text-center flex-1 flex flex-col items-center">
-              <img 
-                src={`https://ui-avatars.com/api/?name=${encodeURIComponent(match.away)}&background=random&color=fff&rounded=true&bold=true&size=64`} 
-                alt={match.away}
-                className="w-16 h-16 rounded-full shadow-lg mb-3 border-2 border-slate-700"
-                referrerPolicy="no-referrer"
-              />
+              <TeamLogo name={match.away} className="w-16 h-16" />
               <div className={`text-2xl font-bold mb-3 ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>{match.away}</div>
               <div className="text-[10px] text-slate-500 uppercase font-bold mb-2 tracking-widest">ฟอร์ม 5 นัดหลังสุด</div>
               <div className="flex justify-center items-center">
@@ -2285,6 +2896,48 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
             <StatBar label="เตะมุม" home={stats.corners[0]} away={stats.corners[1]} />
             <StatBar label="ใบเหลือง" home={stats.yellowCards[0]} away={stats.yellowCards[1]} reverseColors />
             <StatBar label="ใบแดง" home={stats.redCards[0]} away={stats.redCards[1]} reverseColors />
+          </div>
+
+          {/* Player Ratings Section */}
+          <div className="space-y-4 mb-8">
+            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2 border-b border-slate-800 pb-2">
+              <TrendingUp size={16} className="text-green-500" />
+              เรตติ้งผู้เล่นล่าสุด (SportAPI7)
+            </h4>
+            
+            {loadingRatings ? (
+              <div className="flex items-center justify-center py-12">
+                <div className="w-8 h-8 border-4 border-red-500 border-t-transparent rounded-full animate-spin"></div>
+              </div>
+            ) : ratings && ratings.seasonRatings ? (
+              <div className="grid grid-cols-1 gap-3">
+                {ratings.seasonRatings.slice(0, 5).map((rating: any, idx: number) => (
+                  <div key={idx} className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50 flex items-center justify-between hover:bg-slate-800 transition-colors">
+                    <div className="flex items-center gap-4">
+                      <div className="w-10 h-10 bg-slate-700 rounded-full flex items-center justify-center font-bold text-white">
+                        {idx + 1}
+                      </div>
+                      <div>
+                        <div className="font-bold text-white">Match {idx + 1}</div>
+                        <div className="text-xs text-slate-500">
+                          {rating.event.homeTeam.name} vs {rating.event.awayTeam.name}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <div className="text-right">
+                        <div className="text-xl font-black text-green-400">{rating.rating.toFixed(1)}</div>
+                        <div className="text-[10px] text-slate-500 uppercase font-bold">Rating</div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-12 text-slate-500 bg-slate-800/20 rounded-xl border border-dashed border-slate-700">
+                ไม่พบข้อมูลเรตติ้งสำหรับแมตช์นี้
+              </div>
+            )}
           </div>
 
           {/* Team News & Form Analysis */}

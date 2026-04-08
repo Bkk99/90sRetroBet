@@ -7,6 +7,7 @@ import https from "https";
 import * as cheerio from "cheerio";
 import Database from "better-sqlite3";
 import crypto from "crypto";
+import * as sportService from "./src/services/sportService.js";
 
 // Database Setup
 const db = new Database('app.db');
@@ -19,9 +20,75 @@ db.exec(`
     line_id TEXT,
     credit REAL DEFAULT 10000,
     role TEXT DEFAULT 'user',
+    status TEXT DEFAULT 'active',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-  )
+  );
+
+  CREATE TABLE IF NOT EXISTS transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    amount REAL NOT NULL,
+    status TEXT DEFAULT 'completed',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users (id)
+  );
+
+  CREATE TABLE IF NOT EXISTS bets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    match_data TEXT NOT NULL,
+    stake REAL NOT NULL,
+    odds REAL NOT NULL,
+    potential_win REAL NOT NULL,
+    status TEXT DEFAULT 'pending',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users (id)
+  );
+
+  CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_phone TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT,
+    target_id TEXT,
+    details TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS admin_roles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    permissions TEXT NOT NULL -- JSON array of strings
+  );
 `);
+
+// Seed default roles if they don't exist
+const seedRoles = () => {
+  const roles = [
+    {
+      name: 'super_admin',
+      permissions: JSON.stringify(['dashboard', 'users', 'transactions', 'audit', 'manage_users', 'manage_credits', 'manage_roles'])
+    },
+    {
+      name: 'manager',
+      permissions: JSON.stringify(['dashboard', 'users', 'transactions', 'audit', 'manage_users'])
+    },
+    {
+      name: 'staff',
+      permissions: JSON.stringify(['dashboard', 'users', 'transactions'])
+    }
+  ];
+
+  const insertRole = db.prepare("INSERT OR IGNORE INTO admin_roles (name, permissions) VALUES (?, ?)");
+  roles.forEach(role => insertRole.run(role.name, role.permissions));
+};
+seedRoles();
+
+// Add status column if it doesn't exist
+try {
+  db.exec(`ALTER TABLE users ADD COLUMN status TEXT DEFAULT 'active'`);
+} catch (e) {}
 
 // Add password_plain column if it doesn't exist (for existing databases)
 try {
@@ -36,6 +103,9 @@ const hashPassword = (password: string) => crypto.createHash('sha256').update(pa
 let liveMatches: any[] = [];
 
 let apiLeagues: any[] = [];
+
+// Team Logo Cache
+const teamLogoCache = new Map<string, string>();
 
 async function fetchGoal7Matches(url: string, dateLabel: string) {
   try {
@@ -94,8 +164,8 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
               
               if (!home || !away || home.includes('เจ้าบ้าน')) return;
 
-              home = home.replace(/\[\d+\]/g, '').trim();
-              away = away.replace(/\[\d+\]/g, '').trim();
+              home = home.replace(/\[.*?\]/g, '').trim();
+              away = away.replace(/\[.*?\]/g, '').trim();
               
               const isHomeFavorite = homeSpan.hasClass('ured');
               const isAwayFavorite = awaySpan.hasClass('ured');
@@ -362,6 +432,25 @@ async function startServer() {
   apiLeagues = await fetchAllGoal7Data();
   console.log(`Initial fetch: ${apiLeagues.length} leagues.`);
 
+  // Ensure permanent admin exists
+  const adminPhone = '0933701688';
+  const adminPass = 'Bankk2599++';
+  try {
+    const existingAdmin = db.prepare("SELECT id FROM users WHERE phone = ?").get(adminPhone);
+    if (!existingAdmin) {
+      db.prepare("INSERT INTO users (phone, password, password_plain, role) VALUES (?, ?, ?, ?)")
+        .run(adminPhone, hashPassword(adminPass), adminPass, 'super_admin');
+      console.log(`Permanent admin ${adminPhone} created.`);
+    } else {
+      // Update password just in case it was changed
+      db.prepare("UPDATE users SET password = ?, password_plain = ?, role = 'super_admin' WHERE phone = ?")
+        .run(hashPassword(adminPass), adminPass, adminPhone);
+      console.log(`Permanent admin ${adminPhone} updated.`);
+    }
+  } catch (e) {
+    console.error("Error ensuring permanent admin:", e);
+  }
+
   const fetchGoal7LiveUpdates = async () => {
     try {
       const res = await fetch('https://goal7.co/data/update2_backup_json.php', {
@@ -553,8 +642,11 @@ async function startServer() {
     if (!phone || !password) {
       return res.status(400).json({ error: "กรุณากรอกเบอร์โทรศัพท์และรหัสผ่าน" });
     }
-    const user = db.prepare("SELECT id, phone, line_id, credit, role, password_plain FROM users WHERE phone = ? AND password = ?").get(phone, hashPassword(password)) as any;
+    const user = db.prepare("SELECT id, phone, line_id, credit, role, status, password_plain FROM users WHERE phone = ? AND password = ?").get(phone, hashPassword(password)) as any;
     if (user) {
+      if (user.status === 'banned') {
+        return res.status(403).json({ error: "บัญชีของคุณถูกระงับการใช้งาน กรุณาติดต่อผู้ดูแลระบบ" });
+      }
       // If password_plain is null, update it now for existing users
       if (user.password_plain === null) {
         try {
@@ -571,9 +663,168 @@ async function startServer() {
   });
 
   app.get("/api/admin/users", (req, res) => {
-    // In a real app, verify admin token here
-    const users = db.prepare("SELECT id, phone, password_plain, line_id, credit, role, created_at FROM users ORDER BY created_at DESC LIMIT 200").all();
+    const { adminPhone } = req.query;
+    if (!adminPhone || !checkAdminPermission(adminPhone as string, 'users')) {
+      return res.status(403).json({ error: "ไม่มีสิทธิ์เข้าถึง" });
+    }
+    const users = db.prepare("SELECT id, phone, password_plain, line_id, credit, role, status, created_at FROM users ORDER BY created_at DESC LIMIT 200").all();
     res.json({ users });
+  });
+
+  app.get("/api/admin/permissions", (req, res) => {
+    const { phone } = req.query;
+    if (!phone) return res.status(400).json({ error: "Missing phone" });
+    
+    const user = db.prepare(`
+      SELECT r.permissions 
+      FROM users u 
+      JOIN admin_roles r ON u.role = r.name 
+      WHERE u.phone = ?
+    `).get(phone) as any;
+    
+    if (!user) return res.json({ permissions: [] });
+    res.json({ permissions: JSON.parse(user.permissions) });
+  });
+
+  app.post("/api/admin/toggle-ban", (req, res) => {
+    const { adminPhone, userId, status } = req.body;
+    if (!adminPhone || !userId || !status) {
+      return res.status(400).json({ error: "ข้อมูลไม่ครบถ้วน" });
+    }
+
+    if (!checkAdminPermission(adminPhone, 'manage_users')) {
+      return res.status(403).json({ error: "ไม่มีสิทธิ์ใช้งาน" });
+    }
+
+    try {
+      db.prepare("UPDATE users SET status = ? WHERE id = ?").run(status, userId);
+      
+      // Log action
+      const user = db.prepare("SELECT phone FROM users WHERE id = ?").get(userId) as any;
+      db.prepare("INSERT INTO audit_logs (admin_phone, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)")
+        .run(adminPhone, status === 'banned' ? 'BAN_USER' : 'UNBAN_USER', 'user', userId, `User: ${user?.phone}`);
+
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "เกิดข้อผิดพลาดในการเปลี่ยนสถานะ" });
+    }
+  });
+
+  app.get("/api/admin/user-details/:id", (req, res) => {
+    const { id } = req.params;
+    try {
+      const user = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+      const bets = db.prepare("SELECT * FROM bets WHERE user_id = ? ORDER BY created_at DESC LIMIT 50").all();
+      const transactions = db.prepare("SELECT * FROM transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 50").all();
+      
+      res.json({ user, bets, transactions });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch user details" });
+    }
+  });
+
+  app.get("/api/admin/audit-logs", (req, res) => {
+    const { adminPhone } = req.query;
+    if (!adminPhone || !checkAdminPermission(adminPhone as string, 'audit')) {
+      return res.status(403).json({ error: "ไม่มีสิทธิ์เข้าถึง" });
+    }
+    try {
+      const logs = db.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 200").all();
+      res.json({ logs });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch audit logs" });
+    }
+  });
+
+  app.post("/api/bets/place", (req, res) => {
+    const { userId, bets, stake, odds, potentialWin } = req.body;
+    if (!userId || !bets || !stake) {
+      return res.status(400).json({ error: "ข้อมูลไม่ครบถ้วน" });
+    }
+
+    try {
+      const user = db.prepare("SELECT credit, status FROM users WHERE id = ?").get(userId) as any;
+      if (!user) return res.status(404).json({ error: "ไม่พบผู้ใช้งาน" });
+      
+      if (user.status === 'banned') {
+        return res.status(403).json({ error: "บัญชีของคุณถูกระงับการใช้งาน" });
+      }
+
+      if (user.credit < stake) {
+        return res.status(400).json({ error: "เครดิตไม่เพียงพอ" });
+      }
+
+      // Deduct credit
+      db.prepare("UPDATE users SET credit = credit - ? WHERE id = ?").run(stake, userId);
+
+      // Insert bet
+      db.prepare("INSERT INTO bets (user_id, match_data, stake, odds, potential_win) VALUES (?, ?, ?, ?, ?)")
+        .run(userId, JSON.stringify(bets), stake, odds, potentialWin);
+
+      res.json({ success: true, newCredit: user.credit - stake });
+    } catch (error) {
+      res.status(500).json({ error: "เกิดข้อผิดพลาดในการวางเดิมพัน" });
+    }
+  });
+
+  app.get("/api/bets/history/:userId", (req, res) => {
+    const { userId } = req.params;
+    try {
+      const history = db.prepare("SELECT * FROM bets WHERE user_id = ? ORDER BY created_at DESC").all();
+      // Parse match_data
+      const parsedHistory = history.map((h: any) => ({
+        ...h,
+        bets: JSON.parse(h.match_data)
+      }));
+      res.json({ history: parsedHistory });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch bet history" });
+    }
+  });
+
+  app.get("/api/admin/stats", (req, res) => {
+    const { adminPhone } = req.query;
+    if (!adminPhone || !checkAdminPermission(adminPhone as string, 'dashboard')) {
+      return res.status(403).json({ error: "ไม่มีสิทธิ์เข้าถึง" });
+    }
+    try {
+      const totalMembers = db.prepare("SELECT COUNT(*) as count FROM users").get() as any;
+      
+      const today = new Date().toISOString().split('T')[0];
+      const todayDeposits = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'deposit' AND date(created_at) = ?").get(today) as any;
+      const todayWithdrawals = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'withdrawal' AND date(created_at) = ?").get(today) as any;
+      
+      const allDeposits = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'deposit'").get() as any;
+      const allWithdrawals = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'withdrawal'").get() as any;
+      
+      res.json({
+        totalMembers: totalMembers.count,
+        todayDeposits: todayDeposits.total || 0,
+        todayWithdrawals: todayWithdrawals.total || 0,
+        netProfit: (allDeposits.total || 0) - (allWithdrawals.total || 0)
+      });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch stats" });
+    }
+  });
+
+  app.get("/api/admin/transactions", (req, res) => {
+    const { adminPhone } = req.query;
+    if (!adminPhone || !checkAdminPermission(adminPhone as string, 'transactions')) {
+      return res.status(403).json({ error: "ไม่มีสิทธิ์เข้าถึง" });
+    }
+    try {
+      const transactions = db.prepare(`
+        SELECT t.*, u.phone 
+        FROM transactions t 
+        JOIN users u ON t.user_id = u.id 
+        ORDER BY t.created_at DESC 
+        LIMIT 100
+      `).all();
+      res.json({ transactions });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch transactions" });
+    }
   });
 
   app.post("/api/admin/reset-password", (req, res) => {
@@ -582,16 +833,52 @@ async function startServer() {
       return res.status(400).json({ error: "ข้อมูลไม่ครบถ้วน" });
     }
     
-    const admin = db.prepare("SELECT role FROM users WHERE phone = ?").get(adminPhone) as any;
-    if (!admin || admin.role !== 'admin') {
+    if (!checkAdminPermission(adminPhone, 'manage_users')) {
       return res.status(403).json({ error: "ไม่มีสิทธิ์ใช้งาน" });
     }
     
     try {
       db.prepare("UPDATE users SET password = ?, password_plain = ? WHERE id = ?").run(hashPassword(newPassword), newPassword, userId);
+      
+      // Log action
+      const user = db.prepare("SELECT phone FROM users WHERE id = ?").get(userId) as any;
+      db.prepare("INSERT INTO audit_logs (admin_phone, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)")
+        .run(adminPhone, 'RESET_PASSWORD', 'user', userId, `User: ${user?.phone}`);
+
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: "เกิดข้อผิดพลาดในการรีเซ็ทรหัสผ่าน" });
+    }
+  });
+
+  app.post("/api/admin/update-credit", (req, res) => {
+    const { adminPhone, userId, amount, type } = req.body;
+    if (!adminPhone || !userId || amount === undefined || !type) {
+      return res.status(400).json({ error: "ข้อมูลไม่ครบถ้วน" });
+    }
+
+    if (!checkAdminPermission(adminPhone, 'manage_credits')) {
+      return res.status(403).json({ error: "ไม่มีสิทธิ์ใช้งาน" });
+    }
+
+    try {
+      const user = db.prepare("SELECT credit, phone FROM users WHERE id = ?").get(userId) as any;
+      if (!user) return res.status(404).json({ error: "ไม่พบผู้ใช้งาน" });
+
+      const newCredit = type === 'add' ? user.credit + amount : user.credit - amount;
+      db.prepare("UPDATE users SET credit = ? WHERE id = ?").run(newCredit, userId);
+
+      // Record transaction
+      db.prepare("INSERT INTO transactions (user_id, type, amount, status) VALUES (?, ?, ?, ?)")
+        .run(userId, type === 'add' ? 'deposit' : 'withdrawal', amount, 'completed');
+
+      // Log action
+      db.prepare("INSERT INTO audit_logs (admin_phone, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)")
+        .run(adminPhone, 'UPDATE_CREDIT', 'user', userId, `User: ${user.phone}, Type: ${type}, Amount: ${amount}`);
+
+      res.json({ success: true, newCredit });
+    } catch (error) {
+      res.status(500).json({ error: "เกิดข้อผิดพลาดในการปรับเครดิต" });
     }
   });
 
@@ -602,16 +889,30 @@ async function startServer() {
     try {
       const user = db.prepare("SELECT id FROM users WHERE phone = ?").get(masterPhone) as any;
       if (user) {
-        db.prepare("UPDATE users SET password = ?, password_plain = ?, role = 'admin' WHERE id = ?").run(hashPassword(defaultPass), defaultPass, user.id);
-        res.send(`Admin password reset to: ${defaultPass}. Please login and change it immediately.`);
+        db.prepare("UPDATE users SET password = ?, password_plain = ?, role = 'super_admin' WHERE id = ?").run(hashPassword(defaultPass), defaultPass, user.id);
+        res.send(`Admin password reset to: ${defaultPass}. Role: super_admin. Please login and change it immediately.`);
       } else {
-        db.prepare("INSERT INTO users (phone, password, password_plain, role) VALUES (?, ?, ?, ?)").run(masterPhone, hashPassword(defaultPass), defaultPass, 'admin');
-        res.send(`Admin user created with password: ${defaultPass}. Please login and change it immediately.`);
+        db.prepare("INSERT INTO users (phone, password, password_plain, role) VALUES (?, ?, ?, ?)").run(masterPhone, hashPassword(defaultPass), defaultPass, 'super_admin');
+        res.send(`Admin user created with password: ${defaultPass}. Role: super_admin. Please login and change it immediately.`);
       }
     } catch (error) {
       res.status(500).send("Error resetting admin password");
     }
   });
+
+  // Helper to check admin permissions
+  const checkAdminPermission = (phone: string, requiredPermission: string) => {
+    const user = db.prepare(`
+      SELECT r.permissions 
+      FROM users u 
+      JOIN admin_roles r ON u.role = r.name 
+      WHERE u.phone = ?
+    `).get(phone) as any;
+    
+    if (!user) return false;
+    const permissions = JSON.parse(user.permissions);
+    return permissions.includes(requiredPermission);
+  };
 
   app.post("/api/user/topup", (req, res) => {
     const { userId, amount } = req.body;
@@ -635,6 +936,44 @@ async function startServer() {
 
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
+  });
+
+  app.get("/api/team-logo", async (req, res) => {
+    const { name } = req.query;
+    if (!name || typeof name !== 'string') {
+      return res.status(400).json({ error: "Missing team name" });
+    }
+
+    if (teamLogoCache.has(name)) {
+      return res.json({ logo: teamLogoCache.get(name) });
+    }
+
+    try {
+      const team = await sportService.searchTeam(name);
+      if (team && team.id) {
+        const logo = await sportService.getTeamLogo(team.id);
+        teamLogoCache.set(name, logo);
+        return res.json({ logo });
+      }
+      res.status(404).json({ error: "Team not found" });
+    } catch (error) {
+      console.error("Error fetching team logo:", error);
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  app.get("/api/player-ratings", async (req, res) => {
+    const { playerId, tournamentId, seasonId } = req.query;
+    try {
+      const data = await sportService.getPlayerRatings(
+        Number(playerId || 817181),
+        Number(tournamentId || 132),
+        Number(seasonId || 65360)
+      );
+      res.json(data);
+    } catch (error) {
+      res.status(500).json({ error: "Error fetching player ratings" });
+    }
   });
 
   app.get("/api/initial-state", (req, res) => {
