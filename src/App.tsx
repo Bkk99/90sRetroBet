@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, Users, LogOut, Eye, EyeOff, LayoutDashboard, Menu, Wallet, ArrowUpRight, ArrowDownLeft, Dices } from 'lucide-react';
+import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, Users, LogOut, Eye, EyeOff, LayoutDashboard, Menu, Wallet, ArrowUpRight, ArrowDownLeft, Dices, RefreshCw } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { searchTeam, getTeamLogo } from './services/sportService';
 
@@ -1025,7 +1025,7 @@ export default function App() {
                         
                         {/* HDP */}
                         <div className="bg-slate-800 flex flex-col justify-center">
-                          <div className="text-center py-1 bg-slate-900/50 text-xs text-slate-400 font-mono border-b border-slate-700">แฮนดิแคป (เต็มเวลา) {match.hdp}</div>
+                          <div className="text-center py-1.5 bg-slate-900 text-[10px] text-yellow-500 font-bold font-mono border-b border-slate-700 uppercase tracking-wider">แฮนดิแคป {match.hdp}</div>
                           <div className="grid grid-cols-2 gap-px bg-slate-700">
                             <motion.button 
                               onClick={() => handleBetClick(match, 'home', match.homeOdds, match.home, `HDP ${match.hdp}`)}
@@ -1033,9 +1033,9 @@ export default function App() {
                               animate={isSelected(match.id, 'home') ? { scale: 1.03, zIndex: 10, boxShadow: "0px 0px 15px rgba(239,68,68,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(239,68,68,0)" }}
                               className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-colors flex flex-col items-center justify-center group ${isSelected(match.id, 'home') ? 'bg-slate-700' : 'bg-slate-800 hover:bg-slate-700'}`}
                             >
-                              <span className="text-xs text-slate-400 group-hover:text-white transition-colors mb-1">เจ้าบ้าน</span>
-                              <div className="flex items-center justify-center gap-1 w-full bg-slate-900/80 py-1 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                <span className="text-[10px] text-slate-400 group-hover:text-slate-300">เดิมพัน</span>
+                              <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">เจ้าบ้าน</span>
+                              <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
+                                <span className="text-[10px] font-bold text-yellow-500/80">{match.hdp}</span>
                                 <OddsDisplay value={match.homeOdds} />
                               </div>
                               <AnimatePresence>
@@ -1048,9 +1048,9 @@ export default function App() {
                               animate={isSelected(match.id, 'away') ? { scale: 1.03, zIndex: 10, boxShadow: "0px 0px 15px rgba(239,68,68,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(239,68,68,0)" }}
                               className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-colors flex flex-col items-center justify-center group ${isSelected(match.id, 'away') ? 'bg-slate-700' : 'bg-slate-800 hover:bg-slate-700'}`}
                             >
-                              <span className="text-xs text-slate-400 group-hover:text-white transition-colors mb-1">ทีมเยือน</span>
-                              <div className="flex items-center justify-center gap-1 w-full bg-slate-900/80 py-1 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                <span className="text-[10px] text-slate-400 group-hover:text-slate-300">เดิมพัน</span>
+                              <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">ทีมเยือน</span>
+                              <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
+                                <span className="text-[10px] font-bold text-yellow-500/80">{match.hdp}</span>
                                 <OddsDisplay value={match.awayOdds} />
                               </div>
                               <AnimatePresence>
@@ -1062,8 +1062,8 @@ export default function App() {
 
                         {/* O/U */}
                         {match.ou && (
-                          <div className="bg-slate-800 flex flex-col justify-center">
-                            <div className="text-center py-1 bg-slate-900/50 text-xs text-slate-400 font-mono border-b border-slate-700">สูง/ต่ำ (เต็มเวลา) {match.ou}</div>
+                          <div className="bg-slate-800 flex flex-col justify-center border-l border-slate-700">
+                            <div className="text-center py-1.5 bg-slate-900 text-[10px] text-yellow-500 font-bold font-mono border-b border-slate-700 uppercase tracking-wider">สูง/ต่ำ {match.ou}</div>
                             <div className="grid grid-cols-2 gap-px bg-slate-700">
                               <motion.button 
                                 onClick={() => handleBetClick(match, 'over', match.overOdds, 'สูง (Over)', `O/U ${match.ou}`)}
@@ -1071,9 +1071,9 @@ export default function App() {
                                 animate={isSelected(match.id, 'over') ? { scale: 1.03, zIndex: 10, boxShadow: "0px 0px 15px rgba(239,68,68,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(239,68,68,0)" }}
                                 className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-colors flex flex-col items-center justify-center group ${isSelected(match.id, 'over') ? 'bg-slate-700' : 'bg-slate-800 hover:bg-slate-700'}`}
                               >
-                                <span className="text-xs text-slate-400 group-hover:text-white transition-colors mb-1">สูง</span>
-                                <div className="flex items-center justify-center gap-1 w-full bg-slate-900/80 py-1 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                  <span className="text-[10px] text-slate-400 group-hover:text-slate-300">เดิมพัน</span>
+                                <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">สูง</span>
+                                <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
+                                  <span className="text-[10px] font-bold text-yellow-500/80">{match.ou}</span>
                                   <OddsDisplay value={match.overOdds} />
                                 </div>
                                 <AnimatePresence>
@@ -1086,9 +1086,9 @@ export default function App() {
                                 animate={isSelected(match.id, 'under') ? { scale: 1.03, zIndex: 10, boxShadow: "0px 0px 15px rgba(239,68,68,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(239,68,68,0)" }}
                                 className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-colors flex flex-col items-center justify-center group ${isSelected(match.id, 'under') ? 'bg-slate-700' : 'bg-slate-800 hover:bg-slate-700'}`}
                               >
-                                <span className="text-xs text-slate-400 group-hover:text-white transition-colors mb-1">ต่ำ</span>
-                                <div className="flex items-center justify-center gap-1 w-full bg-slate-900/80 py-1 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                  <span className="text-[10px] text-slate-400 group-hover:text-slate-300">เดิมพัน</span>
+                                <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">ต่ำ</span>
+                                <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
+                                  <span className="text-[10px] font-bold text-yellow-500/80">{match.ou}</span>
                                   <OddsDisplay value={match.underOdds} />
                                 </div>
                                 <AnimatePresence>
@@ -2752,20 +2752,32 @@ function FishPrawnCrabModal({ onClose }: { onClose: () => void }) {
             </div>
             <div>
               <h3 className="text-xl font-bold text-white leading-none">น้ำเต้าปูปลา</h3>
-              <p className="text-xs text-slate-400 mt-1">เกมพื้นบ้านยอดนิยม</p>
+              <p className="text-xs text-slate-400 mt-1">เกมพื้นบ้านยอดนิยม (Demo Mode)</p>
             </div>
           </div>
-          <button 
-            onClick={onClose} 
-            className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-full transition-all"
-          >
-            <X size={24} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button 
+              onClick={() => {
+                const iframe = document.querySelector('iframe[title="น้ำเต้าปูปลา"]') as HTMLIFrameElement;
+                if (iframe) iframe.src = iframe.src;
+              }}
+              className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-full transition-all"
+              title="รีเฟรชเกม"
+            >
+              <RefreshCw size={20} />
+            </button>
+            <button 
+              onClick={onClose} 
+              className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-full transition-all"
+            >
+              <X size={24} />
+            </button>
+          </div>
         </div>
         
         <div className="flex-1 bg-black relative">
           <iframe 
-            src="https://cdn.kingmidasgames.net/asia-ig7/thai-fish-prawn-crab-mini/2024-10-28-10-18-30/index.html?disableBalance=&lang=th&params=pl%2FGt5hxiX8OmBriHQlugHyzC7+KMqutoiYsA9yxtHZcX8qzqzZJypIu2sUp+3unXnqdCIDUNFPiafd29LpyWv27dafw6%2Fz+yUh2+iJWICFxWzIfpfaAlFH7Z8R7W2Pit0tuI5XMmEkrlPXpyO%2FhxYggN%2FCgndvGno9Io493LsGe+Unc4rMf0YhBLAfXy5ZG9xqDvWKlLwjfxA+1AyLbdhvCl0tt4NtvenqO+cObmHCs%2FAtinMk1vBFPWzuri5cac+d9e338up3rfhWj8DaWM7ZrQkQGVRk0T7sj4%2FXzk8Ea81VhDvfN2XMQNjNX9ag4GwhIUYu3eg88ZpTyB1leeR4m+818TDSTIe4gAP+1+uY%3D&room=1&test=0" 
+            src="https://cdn.kingmidasgames.net/asia-ig7/thai-fish-prawn-crab-mini/2024-10-28-10-18-30/index.html?lang=th&test=1&disableBalance=1" 
             className="w-full h-full border-none"
             title="น้ำเต้าปูปลา"
             allow="autoplay; fullscreen"
