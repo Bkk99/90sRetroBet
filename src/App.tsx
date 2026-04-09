@@ -727,7 +727,6 @@ export default function App() {
       // Add new bet
       return [...filtered, { matchId: match.id, match, type, odds, selection, market }];
     });
-    setIsSlipOpen(true);
   };
 
   const removeBet = (matchId: string) => {
@@ -854,7 +853,7 @@ export default function App() {
       {currentView === 'admin' && currentUser ? (
         <AdminPanel onBack={() => setCurrentView('main')} currentUser={currentUser} />
       ) : (
-        <main className="max-w-7xl mx-auto px-4 py-6 flex pb-24 md:pb-6">
+        <main className="max-w-7xl mx-auto px-4 py-6 flex pb-24 lg:pb-6">
           {/* Left Content - Matches */}
           <div className="flex-1 space-y-8 min-w-0">
           
@@ -1136,8 +1135,8 @@ export default function App() {
                               <motion.button 
                                 onClick={() => handleBetClick(match, 'home', match.homeOdds, match.home, `HDP ${match.hdp}`)}
                                 disabled={match.isFinished}
-                                animate={isSelected(match.id, 'home') ? { scale: 1.03, zIndex: 10, boxShadow: "0px 0px 15px rgba(239,68,68,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(239,68,68,0)" }}
-                                className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-colors flex flex-col items-center justify-center group ${isSelected(match.id, 'home') ? 'bg-slate-700' : 'bg-slate-800 hover:bg-slate-700'}`}
+                                animate={isSelected(match.id, 'home') ? { scale: 1.05, zIndex: 10, boxShadow: "0px 0px 20px rgba(234,179,8,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(0,0,0,0)" }}
+                                className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-all flex flex-col items-center justify-center group border-2 ${isSelected(match.id, 'home') ? 'bg-slate-700 border-yellow-500 z-10' : 'bg-slate-800 border-transparent hover:bg-slate-700'}`}
                               >
                                 <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">เจ้าบ้าน</span>
                                 <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
@@ -1153,8 +1152,8 @@ export default function App() {
                               <motion.button 
                                 onClick={() => handleBetClick(match, 'away', match.awayOdds, match.away, `HDP ${match.hdp}`)}
                                 disabled={match.isFinished}
-                                animate={isSelected(match.id, 'away') ? { scale: 1.03, zIndex: 10, boxShadow: "0px 0px 15px rgba(239,68,68,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(239,68,68,0)" }}
-                                className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-colors flex flex-col items-center justify-center group ${isSelected(match.id, 'away') ? 'bg-slate-700' : 'bg-slate-800 hover:bg-slate-700'}`}
+                                animate={isSelected(match.id, 'away') ? { scale: 1.05, zIndex: 10, boxShadow: "0px 0px 20px rgba(234,179,8,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(0,0,0,0)" }}
+                                className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-all flex flex-col items-center justify-center group border-2 ${isSelected(match.id, 'away') ? 'bg-slate-700 border-yellow-500 z-10' : 'bg-slate-800 border-transparent hover:bg-slate-700'}`}
                               >
                                 <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">ทีมเยือน</span>
                                 <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
@@ -1178,8 +1177,8 @@ export default function App() {
                                 <motion.button 
                                   onClick={() => handleBetClick(match, 'over', match.overOdds, 'สูง (Over)', `O/U ${match.ou}`)}
                                   disabled={match.isFinished}
-                                  animate={isSelected(match.id, 'over') ? { scale: 1.03, zIndex: 10, boxShadow: "0px 0px 15px rgba(239,68,68,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(239,68,68,0)" }}
-                                  className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-colors flex flex-col items-center justify-center group ${isSelected(match.id, 'over') ? 'bg-slate-700' : 'bg-slate-800 hover:bg-slate-700'}`}
+                                  animate={isSelected(match.id, 'over') ? { scale: 1.05, zIndex: 10, boxShadow: "0px 0px 20px rgba(234,179,8,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(0,0,0,0)" }}
+                                  className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-all flex flex-col items-center justify-center group border-2 ${isSelected(match.id, 'over') ? 'bg-slate-700 border-yellow-500 z-10' : 'bg-slate-800 border-transparent hover:bg-slate-700'}`}
                                 >
                                   <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">สูง</span>
                                   <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
@@ -1195,8 +1194,8 @@ export default function App() {
                                 <motion.button 
                                   onClick={() => handleBetClick(match, 'under', match.underOdds, 'ต่ำ (Under)', `O/U ${match.ou}`)}
                                   disabled={match.isFinished}
-                                  animate={isSelected(match.id, 'under') ? { scale: 1.03, zIndex: 10, boxShadow: "0px 0px 15px rgba(239,68,68,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(239,68,68,0)" }}
-                                  className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-colors flex flex-col items-center justify-center group ${isSelected(match.id, 'under') ? 'bg-slate-700' : 'bg-slate-800 hover:bg-slate-700'}`}
+                                  animate={isSelected(match.id, 'under') ? { scale: 1.05, zIndex: 10, boxShadow: "0px 0px 20px rgba(234,179,8,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(0,0,0,0)" }}
+                                  className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-all flex flex-col items-center justify-center group border-2 ${isSelected(match.id, 'under') ? 'bg-slate-700 border-yellow-500 z-10' : 'bg-slate-800 border-transparent hover:bg-slate-700'}`}
                                 >
                                   <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">ต่ำ</span>
                                   <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
@@ -1230,9 +1229,9 @@ export default function App() {
               animate={{ width: 320, opacity: 1, marginLeft: "1.5rem" }}
               exit={{ width: 0, opacity: 0, marginLeft: 0 }}
               transition={{ duration: 0.3, ease: "easeInOut" }}
-              className="hidden md:block shrink-0 overflow-hidden"
+              className="hidden lg:block shrink-0 overflow-hidden"
             >
-              <div className="sticky top-24 w-80">
+              <div className="sticky top-24 w-80 max-h-[calc(100vh-120px)] flex flex-col">
                 <BetSlip 
                   bets={bets} 
                   removeBet={removeBet} 
@@ -1267,21 +1266,21 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsSlipOpen(false)}
-              className="md:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
+              className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-40"
             />
             <motion.div 
               initial={{ y: "100%" }}
               animate={{ y: 0 }}
               exit={{ y: "100%" }}
               transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className="md:hidden fixed bottom-0 left-0 right-0 z-40 flex flex-col justify-end pb-16"
+              className="lg:hidden fixed bottom-0 left-0 right-0 z-40 flex flex-col justify-end h-[90vh]"
             >
               <div className="flex justify-end p-2 pointer-events-none">
                 <button onClick={() => setIsSlipOpen(false)} className="p-2 bg-slate-800 rounded-full text-white pointer-events-auto shadow-lg">
                   <X size={20} />
                 </button>
               </div>
-              <div className="pointer-events-auto">
+              <div className="pointer-events-auto flex-1 overflow-hidden pb-16">
                 <BetSlip 
                   bets={bets} 
                   removeBet={removeBet} 
@@ -1345,7 +1344,7 @@ export default function App() {
       </AnimatePresence>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-900 border-t border-slate-800 flex justify-around items-center pb-safe">
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-900 border-t border-slate-800 flex justify-around items-center pb-safe">
         <button onClick={() => setCurrentView('main')} className={`flex flex-col items-center p-3 ${currentView === 'main' ? 'text-red-500' : 'text-slate-400'}`}>
           <Home size={20} />
           <span className="text-[10px] mt-1 font-bold">หน้าแรก</span>
@@ -2412,7 +2411,7 @@ function BetSlip({
 
   return (
     <div 
-      className="bg-[#fef08a] text-slate-900 rounded-t-2xl md:rounded shadow-2xl relative pt-4 pb-6 px-4 font-mono paper-texture flex flex-col"
+      className="bg-[#fef08a] text-slate-900 rounded-t-2xl md:rounded shadow-2xl relative pt-4 pb-6 px-4 font-mono paper-texture flex flex-col h-full"
       style={{ backgroundImage: 'repeating-linear-gradient(transparent, transparent 27px, rgba(0,0,0,0.04) 28px)' }}
     >
       <div className="receipt-top z-10"></div>
@@ -2504,26 +2503,26 @@ function BetSlip({
       </div>
 
       <div className="relative z-10 flex flex-col flex-1 min-h-0">
-        <div className="text-center border-b-2 border-dashed border-slate-400 pb-4 mb-4 shrink-0">
-          <h3 className="text-xl font-bold tracking-widest uppercase">ใบเสร็จรับเงิน</h3>
-          <p className="text-xs text-slate-600 mt-1">STAR SOCCER BETTING</p>
-          <p className="text-xs text-slate-600">{(() => {
+        <div className="text-center border-b-2 border-dashed border-slate-400 pb-2 mb-2 shrink-0">
+          <h3 className="text-lg font-bold tracking-widest uppercase">ใบเสร็จรับเงิน</h3>
+          <p className="text-[10px] text-slate-600 mt-0.5">STAR SOCCER BETTING</p>
+          <p className="text-[10px] text-slate-600">{(() => {
             const d = getThaiDate();
             return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
           })()}</p>
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-2 mb-4 shrink-0">
+        <div className="flex gap-2 mb-2 shrink-0">
           <button 
             onClick={() => { setActiveTab('current'); setSelectedHistory(null); }} 
-            className={`flex-1 py-1.5 text-sm font-bold rounded border border-slate-400 transition-colors ${activeTab === 'current' ? 'bg-slate-800 text-white' : 'bg-transparent text-slate-700 hover:bg-slate-200'}`}
+            className={`flex-1 py-1 text-xs font-bold rounded border border-slate-400 transition-colors ${activeTab === 'current' ? 'bg-slate-800 text-white' : 'bg-transparent text-slate-700 hover:bg-slate-200'}`}
           >
             บิลปัจจุบัน
           </button>
           <button 
             onClick={() => { setActiveTab('history'); setSelectedHistory(null); setHasNewFinishedBets(false); }} 
-            className={`flex-1 py-1.5 text-sm font-bold rounded border border-slate-400 transition-colors relative ${activeTab === 'history' ? 'bg-slate-800 text-white' : 'bg-transparent text-slate-700 hover:bg-slate-200'}`}
+            className={`flex-1 py-1 text-xs font-bold rounded border border-slate-400 transition-colors relative ${activeTab === 'history' ? 'bg-slate-800 text-white' : 'bg-transparent text-slate-700 hover:bg-slate-200'}`}
           >
             ประวัติ ({betHistory?.length || 0})
             {hasNewFinishedBets && (
@@ -2532,7 +2531,7 @@ function BetSlip({
           </button>
         </div>
 
-        <div className="flex-1 pr-1 scrollbar-hide">
+        <div className="flex-1 pr-1 overflow-y-auto scrollbar-hide">
           {activeTab === 'current' ? (
             <>
               {bets.length === 0 ? (
@@ -2562,13 +2561,13 @@ function BetSlip({
                   </button>
 
                   {bets.length > 0 && (
-                    <div className="bg-white/50 p-3 rounded border border-slate-300 space-y-2 text-sm">
+                    <div className="bg-white/50 p-2 rounded border border-slate-300 space-y-1 text-[11px]">
                       <div className="flex justify-between">
-                        <span className="font-bold">อัตราจ่ายรวม:</span>
+                        <span className="font-bold text-slate-600">อัตราจ่ายรวม:</span>
                         <span className="font-bold text-green-700">@{totalOdds}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="font-bold">ยอดที่คาดว่าจะได้รับ:</span>
+                        <span className="font-bold text-slate-600">ยอดที่คาดว่าจะได้รับ:</span>
                         <span className="font-bold text-red-600">{potentialWin} ฿</span>
                       </div>
                     </div>
@@ -2807,16 +2806,19 @@ function BetSlip({
         </div>
 
         {activeTab === 'current' && (
-          <div className="shrink-0 mt-4">
-            <div className="bg-white/50 p-3 rounded border border-slate-300 space-y-3 relative z-10">
-              <div className="flex justify-between items-center">
-                <span className="text-xs font-bold">อัตราจ่ายรวม:</span>
-                <span className="text-sm font-bold text-green-700">@{bets.length > 0 ? totalOdds : '0.00'}</span>
+          <div className="shrink-0 mt-1">
+            <div className="bg-white/50 p-1.5 rounded border border-slate-300 space-y-1 relative z-10">
+              <div className="flex justify-between items-center text-[10px]">
+                <span className="font-bold text-slate-600">อัตราจ่ายรวม:</span>
+                <span className="font-bold text-green-700">@{bets.length > 0 ? totalOdds : '0.00'}</span>
               </div>
               
-              <div>
-                <label className="text-xs font-bold text-slate-600 block mb-1">จำนวนเงิน (บาท):</label>
-                <div className="flex gap-2">
+              <div className="flex items-center gap-2">
+                <div className="flex-1">
+                  <div className="flex items-center justify-between mb-0.5">
+                    <label className="text-[9px] font-bold text-slate-500 uppercase">จำนวนเงิน:</label>
+                    <span className="text-[9px] font-bold text-slate-400">บาท</span>
+                  </div>
                   <input 
                     type="number" 
                     value={stake}
@@ -2828,19 +2830,19 @@ function BetSlip({
                     }}
                     min="0"
                     step="0.01"
-                    className="w-full bg-white border border-slate-400 rounded px-3 py-2 text-right font-bold text-lg focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
+                    className="w-full bg-white border border-slate-400 rounded px-2 py-1 text-right font-bold text-sm focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
                     placeholder="0.00"
                   />
                 </div>
-                <div className="grid grid-cols-4 gap-1 mt-2">
-                  {['50', '100', '500', '1000'].map(amt => (
+                <div className="grid grid-cols-2 gap-1 shrink-0">
+                  {['100', '500'].map(amt => (
                     <button 
                       key={amt}
                       onClick={() => {
                         const currentStake = parseFloat(stake) || 0;
                         setStake((currentStake + parseFloat(amt)).toString());
                       }}
-                      className="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs py-1 rounded border border-slate-300 transition-colors"
+                      className="bg-slate-200 hover:bg-slate-300 text-slate-700 text-[9px] px-2 py-1 rounded border border-slate-300 transition-colors font-bold"
                     >
                       +{amt}
                     </button>
@@ -2848,24 +2850,19 @@ function BetSlip({
                 </div>
               </div>
 
-              <div className="flex justify-between items-center pt-2 border-t border-slate-300">
-                <span className="text-sm font-bold">จ่ายสูงสุด:</span>
-                <span className="text-xl font-bold text-red-600">{bets.length > 0 ? potentialWin : '0.00'}</span>
+              <div className="flex justify-between items-center pt-1 border-t border-slate-300">
+                <span className="text-[10px] font-bold text-slate-600">จ่ายสูงสุด:</span>
+                <span className="text-sm font-bold text-red-600">{bets.length > 0 ? potentialWin : '0.00'}</span>
               </div>
             </div>
 
             <button 
               onClick={() => setShowConfirm(true)}
               disabled={bets.length === 0 || !stake || parseFloat(stake) <= 0}
-              className="w-full mt-4 bg-red-600 hover:bg-red-700 disabled:bg-slate-400 text-white font-sans font-bold text-lg py-3 rounded shadow-md transition-colors flex items-center justify-center gap-2 relative z-10"
+              className="w-full mt-1.5 bg-red-600 hover:bg-red-700 disabled:bg-slate-400 text-white font-sans font-bold text-sm py-2 rounded shadow-md transition-colors flex items-center justify-center gap-2 relative z-10"
             >
-              <CheckCircle2 /> ส่งบิลเดิมพัน
+              <CheckCircle2 size={16} /> ส่งบิลเดิมพัน
             </button>
-            
-            <div className="text-center mt-4 text-[10px] text-slate-500">
-              * โปรดตรวจสอบรายการก่อนส่งบิล<br/>
-              ** บิลที่ส่งแล้วไม่สามารถยกเลิกได้
-            </div>
           </div>
         )}
       </div>
