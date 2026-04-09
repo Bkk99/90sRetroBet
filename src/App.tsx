@@ -89,7 +89,7 @@ const NEWS_TICKER = [
 ];
 
 // --- Global Cache ---
-const logoCache = new Map<string, string>();
+const logoCache = new Map<string, string | 'NOT_FOUND'>();
 
 // --- Components ---
 
@@ -117,15 +117,15 @@ const RedMarker = () => (
 );
 
 function TeamLogo({ name, className = "w-8 h-8" }: { name: string, className?: string }) {
-  const [logo, setLogo] = useState<string | null>(() => logoCache.get(name) || null);
-  const [error, setError] = useState(false);
+  const cached = name ? logoCache.get(name) : null;
+  const [logo, setLogo] = useState<string | null>(cached && cached !== 'NOT_FOUND' ? cached : null);
+  const [error, setError] = useState(cached === 'NOT_FOUND');
 
   useEffect(() => {
-    if (!name || logo) return;
+    if (!name || logo || error) return;
     
     const fetchLogo = async () => {
       try {
-        // Try to find the team using the search service
         const team = await searchTeam(name);
         if (team && team.id) {
           const logoUrl = await getTeamLogo(team.id);
@@ -135,24 +135,36 @@ function TeamLogo({ name, className = "w-8 h-8" }: { name: string, className?: s
             return;
           }
         }
+        logoCache.set(name, 'NOT_FOUND');
         setError(true);
       } catch (err) {
         console.error("Error fetching team logo:", err);
+        logoCache.set(name, 'NOT_FOUND');
         setError(true);
       }
     };
 
     fetchLogo();
-  }, [name, logo]);
+  }, [name, logo, error]);
 
-  if (error || !logo) {
+  // Generate initials for fallback
+  const getInitials = (n: string) => {
+    if (!n) return "?";
+    const parts = n.split(' ');
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return n.substring(0, 2).toUpperCase();
+  };
+
+  if (error || !logo || !name) {
     return (
-      <img 
-        src={`https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=random&color=fff&rounded=true&bold=true&size=32`} 
-        alt={name}
-        className={`${className} rounded-full shadow-sm`}
-        referrerPolicy="no-referrer"
-      />
+      <div 
+        className={`${className} rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-[10px] font-bold text-slate-400 shadow-inner overflow-hidden`}
+        title={name}
+      >
+        <span className="truncate px-1">{getInitials(name)}</span>
+      </div>
     );
   }
 
@@ -160,7 +172,7 @@ function TeamLogo({ name, className = "w-8 h-8" }: { name: string, className?: s
     <img 
       src={logo} 
       alt={name} 
-      className={`${className} object-contain`} 
+      className={`${className} object-contain rounded-full bg-white/5 p-0.5`} 
       referrerPolicy="no-referrer"
       onError={() => setError(true)}
     />
@@ -393,7 +405,7 @@ export default function App() {
       if (activeView === 'live') {
         passView = !!match.isLive;
       } else if (activeView === 'today') {
-        passView = matchDate === todayStr && !match.isLive;
+        passView = matchDate === todayStr;
       } else if (activeView === 'upcoming') {
         passView = matchDate === tomorrowStr;
       } else if (activeView === 'results') {
@@ -862,14 +874,14 @@ export default function App() {
       </header>
 
       {currentView === 'admin' && currentUser ? (
-        <AdminPanel onBack={() => setCurrentView('main')} currentUser={currentUser} />
+        <AdminPanel onBack={() => setCurrentView('main')} currentUser={currentUser} leagues={leagues} />
       ) : (
         <main className="max-w-7xl mx-auto px-4 py-6 flex pb-24 lg:pb-6">
           {/* Left Content - Matches */}
           <div className="flex-1 space-y-8 min-w-0">
           
           {/* Sportmonks In-Play Section */}
-          {activeView === 'live' && (
+          {(activeView === 'live' || (activeView === 'today' && sportmonksInPlay.length > 0)) && (
             <div className="space-y-4 mb-8">
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
                 <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse"></div>
@@ -967,13 +979,16 @@ export default function App() {
                     <button 
                       key={view.id}
                       onClick={() => setActiveView(view.id as any)}
-                      className={`px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full whitespace-nowrap transition-all snap-start shrink-0 ${
+                      className={`px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full whitespace-nowrap transition-all snap-start shrink-0 flex items-center gap-2 ${
                         activeView === view.id 
                           ? 'bg-blue-600 text-white font-bold shadow-[0_0_10px_rgba(37,99,235,0.5)]' 
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                       }`}
                     >
                       {view.label}
+                      {view.id === 'live' && sportmonksInPlay.length > 0 && (
+                        <span className="flex h-2 w-2 rounded-full bg-red-500 animate-pulse shadow-[0_0_5px_rgba(239,68,68,0.8)]"></span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -1546,7 +1561,7 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
   );
 }
 
-function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: User }) {
+function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, currentUser: User, leagues: League[] }) {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [users, setUsers] = useState<any[]>([]);
   const [stats, setStats] = useState<any>({
@@ -1736,6 +1751,84 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
     } finally {
       setResetLoading(false);
     }
+  };
+
+  const [adjustingCredit, setAdjustingCredit] = useState<any | null>(null);
+  const [creditAmount, setCreditAmount] = useState<number>(0);
+  const [creditType, setCreditType] = useState<'add' | 'remove'>('add');
+  
+  const handleUpdateCredit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustingCredit || creditAmount <= 0) return;
+    
+    try {
+      const res = await fetch('/api/admin/update-credit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          adminPhone: currentUser.phone, 
+          userId: adjustingCredit.id, 
+          amount: creditAmount,
+          type: creditType
+        })
+      });
+      
+      if (res.ok) {
+        toast.success(`ปรับเครดิตให้ ${adjustingCredit.phone} สำเร็จ`);
+        setAdjustingCredit(null);
+        setCreditAmount(0);
+        fetchData();
+      }
+    } catch (err) { toast.error("เกิดข้อผิดพลาด"); }
+  };
+
+  const handleUpdateRole = async (userId: number, newRole: string) => {
+    try {
+      const res = await fetch('/api/admin/update-role', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          adminPhone: currentUser.phone, 
+          userId, 
+          newRole 
+        })
+      });
+      if (res.ok) {
+        toast.success("เปลี่ยนบทบาทสำเร็จ");
+        fetchData();
+      }
+    } catch (err) { toast.error("เกิดข้อผิดพลาด"); }
+  };
+
+  const [isAddingAdmin, setIsAddingAdmin] = useState(false);
+  const [newAdminPhone, setNewAdminPhone] = useState('');
+  const [newAdminPass, setNewAdminPass] = useState('');
+  const [newAdminRole, setNewAdminRole] = useState('staff');
+
+  const handleAddAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/admin/add-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          adminPhone: currentUser.phone, 
+          phone: newAdminPhone,
+          password: newAdminPass,
+          role: newAdminRole
+        })
+      });
+      if (res.ok) {
+        toast.success("เพิ่มผู้ดูแลระบบสำเร็จ");
+        setIsAddingAdmin(false);
+        setNewAdminPhone('');
+        setNewAdminPass('');
+        fetchData();
+      } else {
+        const data = await res.json();
+        toast.error(data.error || "เกิดข้อผิดพลาด");
+      }
+    } catch (err) { toast.error("เกิดข้อผิดพลาด"); }
   };
 
   if (!adminAuth) {
@@ -2230,11 +2323,20 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
                                 <FileText size={16} />
                               </button>
                               {hasPermission('manage_users') && (
-                                <>
-                                  <button onClick={() => handleToggleBan(user)} className={`p-2 rounded-lg transition-all ${user.status === 'banned' ? 'bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-white' : 'bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white'}`}>
+                                <div className="flex items-center justify-end gap-2">
+                                  <button onClick={() => setAdjustingCredit(user)} className="p-2 hover:bg-slate-800 rounded-lg text-green-500 hover:text-green-400 transition-all" title="ปรับเครดิต">
+                                    <CreditCard size={16} />
+                                  </button>
+                                  <button onClick={() => setResettingUser(user)} className="p-2 hover:bg-slate-800 rounded-lg text-blue-500 hover:text-blue-400 transition-all" title="รีเซ็ทรหัสผ่าน">
+                                    <Shield size={16} />
+                                  </button>
+                                  <button onClick={() => handleToggleBan(user)} className={`p-2 rounded-lg transition-all ${user.status === 'banned' ? 'bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-white' : 'bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white'}`} title={user.status === 'banned' ? 'ปลดแบน' : 'แบน'}>
                                     {user.status === 'banned' ? <CheckCircle size={16} /> : <Ban size={16} />}
                                   </button>
-                                </>
+                                  <button onClick={() => fetchUserDetails(user.id)} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-all" title="รายละเอียด">
+                                    <FileText size={16} />
+                                  </button>
+                                </div>
                               )}
                             </div>
                           </td>
@@ -2523,37 +2625,135 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
           {activeTab === 'matches' && (
             <div className="space-y-6">
               <div className="flex justify-between items-center">
-                <h3 className="font-bold text-white text-xl">จัดการคู่แข่งขัน</h3>
-                <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2">
-                  <RefreshCw size={18} />
-                  รีเฟรชข้อมูล
-                </button>
-              </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
-                <div className="w-16 h-16 bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-4 border border-slate-700">
-                  <Activity size={32} className="text-slate-500" />
+                <h3 className="font-bold text-white text-xl">คู่แข่งขันที่กำลังเปิดรับเดิมพัน</h3>
+                <div className="flex gap-2">
+                  <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2">
+                    <Filter size={18} /> กรองข้อมูล
+                  </button>
+                  <button onClick={fetchData} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-red-600/20">
+                    <RefreshCw size={18} /> รีเฟรช
+                  </button>
                 </div>
-                <h4 className="text-white font-bold mb-2">ระบบจัดการคู่แข่งขัน</h4>
-                <p className="text-slate-500 text-sm max-w-md mx-auto">ดึงข้อมูลอัตโนมัติจาก API และแสดงผลแบบ Real-time คุณสามารถตรวจสอบสถานะและผลการแข่งขันได้ที่นี่</p>
+              </div>
+              
+              <div className="grid grid-cols-1 gap-4">
+                {leagues.map(league => (
+                  <div key={league.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+                    <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center gap-3">
+                      <LeagueLogo src={league.logo} alt={league.name} fallback={league.name[0]} />
+                      <span className="font-bold text-white">{league.name}</span>
+                      <span className="ml-auto text-[10px] bg-slate-700 px-2 py-0.5 rounded text-slate-400 uppercase font-bold">{league.matches.length} คู่</span>
+                    </div>
+                    <div className="divide-y divide-slate-800">
+                      {league.matches.map(match => (
+                        <div key={match.id} className="p-4 flex items-center justify-between hover:bg-slate-800/20 transition-colors">
+                          <div className="flex items-center gap-6 flex-1">
+                            <div className="text-xs text-slate-500 w-12">{match.time}</div>
+                            <div className="flex items-center gap-4 flex-1">
+                              <div className="flex items-center gap-2 flex-1 justify-end">
+                                <span className={`text-sm font-bold ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>{match.home}</span>
+                                <TeamLogo name={match.home} className="w-6 h-6" />
+                              </div>
+                              <div className="px-3 py-1 bg-slate-800 rounded font-mono font-bold text-yellow-500">
+                                {match.isLive ? (match.score || '0-0') : 'VS'}
+                              </div>
+                              <div className="flex items-center gap-2 flex-1">
+                                <TeamLogo name={match.away} className="w-6 h-6" />
+                                <span className={`text-sm font-bold ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>{match.away}</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-4 ml-8">
+                            <div className="text-right">
+                              <div className="text-[10px] text-slate-500 uppercase font-bold">HDP / OU</div>
+                              <div className="text-xs font-bold text-white">{match.hdp} / {match.ou}</div>
+                            </div>
+                            <button className="p-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-400 transition-all">
+                              <Settings size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}
 
           {activeTab === 'reports' && (
             <div className="space-y-6">
-              <h3 className="font-bold text-white text-xl">รายงานสรุปผล</h3>
+              <h3 className="font-bold text-white text-xl">รายงานสรุปผลการดำเนินงาน</h3>
+              
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl">
+                  <div className="text-slate-500 text-xs font-bold uppercase mb-4">สัดส่วนการเดิมพัน</div>
+                  <div className="h-[200px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={[
+                            { name: 'ชนะ', value: 45, color: '#22c55e' },
+                            { name: 'แพ้', value: 35, color: '#ef4444' },
+                            { name: 'เสมอ/รอผล', value: 20, color: '#eab308' },
+                          ]}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={60}
+                          outerRadius={80}
+                          paddingAngle={5}
+                          dataKey="value"
+                        >
+                          {[0, 1, 2].map((entry, index) => (
+                            <Cell key={`cell-${index}`} fill={['#22c55e', '#ef4444', '#eab308'][index]} />
+                          ))}
+                        </Pie>
+                        <RechartsTooltip />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="flex justify-center gap-4 text-[10px] font-bold uppercase mt-2">
+                    <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-green-500" /> ชนะ</div>
+                    <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-red-500" /> แพ้</div>
+                    <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-yellow-500" /> รอผล</div>
+                  </div>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl md:col-span-2">
+                  <div className="text-slate-500 text-xs font-bold uppercase mb-4">แนวโน้มกำไรรายเดือน</div>
+                  <div className="h-[200px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={[
+                        { name: 'ม.ค.', profit: 120000 },
+                        { name: 'ก.พ.', profit: 150000 },
+                        { name: 'มี.ค.', profit: 180000 },
+                        { name: 'เม.ย.', profit: stats.netProfit },
+                      ]}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                        <XAxis dataKey="name" stroke="#64748b" fontSize={10} />
+                        <YAxis stroke="#64748b" fontSize={10} />
+                        <RechartsTooltip contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #1e293b' }} />
+                        <Bar dataKey="profit" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {[
-                  { title: 'รายงานการเงิน', icon: Wallet, color: 'text-blue-500' },
-                  { title: 'รายงานการเดิมพัน', icon: Ticket, color: 'text-red-500' },
-                  { title: 'รายงานสมาชิก', icon: Users, color: 'text-green-500' },
+                  { title: 'รายงานการเงินละเอียด', icon: Wallet, color: 'text-blue-500' },
+                  { title: 'รายงานการเดิมพันแยกตามลีก', icon: Ticket, color: 'text-red-500' },
                 ].map((report, idx) => (
-                  <button key={idx} className="bg-slate-900 border border-slate-800 p-6 rounded-2xl hover:border-red-500/50 transition-all text-left group">
-                    <div className={`w-12 h-12 bg-slate-800 rounded-xl flex items-center justify-center mb-4 border border-slate-700 group-hover:border-red-500/30`}>
-                      <report.icon size={24} className={report.color} />
+                  <button key={idx} className="bg-slate-900 border border-slate-800 p-6 rounded-2xl hover:border-red-500/50 transition-all text-left group flex items-center gap-6">
+                    <div className={`w-14 h-14 bg-slate-800 rounded-xl flex items-center justify-center border border-slate-700 group-hover:border-red-500/30 shrink-0`}>
+                      <report.icon size={28} className={report.color} />
                     </div>
-                    <div className="font-bold text-white mb-1">{report.title}</div>
-                    <div className="text-xs text-slate-500">เรียกดูข้อมูลสรุปและส่งออกไฟล์ Excel/PDF</div>
+                    <div>
+                      <div className="font-bold text-white mb-1 text-lg">{report.title}</div>
+                      <div className="text-sm text-slate-500">เรียกดูข้อมูลสรุปและส่งออกไฟล์ Excel/PDF สำหรับการตรวจสอบบัญชี</div>
+                    </div>
+                    <ChevronRight className="ml-auto text-slate-600 group-hover:text-red-500 transition-colors" />
                   </button>
                 ))}
               </div>
@@ -2563,10 +2763,10 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
           {activeTab === 'admins' && (
             <div className="space-y-6">
               <div className="flex justify-between items-center">
-                <h3 className="font-bold text-white text-xl">จัดการผู้ดูแลระบบ</h3>
-                <button className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2">
+                <h3 className="font-bold text-white text-xl">จัดการผู้ดูแลระบบและสิทธิ์การใช้งาน</h3>
+                <button onClick={() => setIsAddingAdmin(true)} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-red-600/20">
                   <Plus size={18} />
-                  เพิ่ม Admin
+                  เพิ่ม Admin ใหม่
                 </button>
               </div>
               <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
@@ -2575,30 +2775,54 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
                     <tr>
                       <th className="px-6 py-4">Admin</th>
                       <th className="px-6 py-4">บทบาท</th>
-                      <th className="px-6 py-4">การเข้าถึง</th>
                       <th className="px-6 py-4">สถานะ</th>
+                      <th className="px-6 py-4">เข้าสู่ระบบล่าสุด</th>
                       <th className="px-6 py-4 text-right">จัดการ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800">
-                    <tr className="hover:bg-slate-800/30 transition-colors">
-                      <td className="px-6 py-4 font-bold text-white">{currentUser.phone}</td>
-                      <td className="px-6 py-4">
-                        <span className="px-2 py-0.5 bg-red-500 text-white rounded text-[10px] font-bold uppercase">Super Admin</span>
-                      </td>
-                      <td className="px-6 py-4 text-xs text-slate-500">Full Access</td>
-                      <td className="px-6 py-4">
-                        <span className="flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase">
-                          <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
-                          Online
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <button className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 transition-all">
-                          <Settings size={16} />
-                        </button>
-                      </td>
-                    </tr>
+                    {users.filter(u => u.role !== 'user').map(admin => (
+                      <tr key={admin.id} className="hover:bg-slate-800/30 transition-colors">
+                        <td className="px-6 py-4">
+                          <div className="font-bold text-white">{admin.phone}</div>
+                          <div className="text-[10px] text-slate-500">ID: #{admin.id}</div>
+                        </td>
+                        <td className="px-6 py-4">
+                          <select 
+                            value={admin.role}
+                            onChange={(e) => handleUpdateRole(admin.id, e.target.value)}
+                            disabled={admin.role === 'super_admin' && currentUser.phone !== admin.phone}
+                            className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs font-bold text-white outline-none focus:ring-1 focus:ring-red-500"
+                          >
+                            <option value="super_admin">Super Admin</option>
+                            <option value="manager">Manager</option>
+                            <option value="staff">Staff</option>
+                            <option value="user">User (Demote)</option>
+                          </select>
+                        </td>
+                        <td className="px-6 py-4">
+                          <span className="flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase">
+                            <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
+                            Active
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-xs text-slate-500">
+                          {new Date().toLocaleDateString('th-TH')}
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          <div className="flex justify-end gap-2">
+                            <button className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-all">
+                              <Settings size={16} />
+                            </button>
+                            {currentUser.role === 'super_admin' && admin.phone !== currentUser.phone && (
+                              <button className="p-2 hover:bg-red-500/10 rounded-lg text-red-500 hover:bg-red-500 hover:text-white transition-all">
+                                <Trash2 size={16} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -2657,6 +2881,155 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
           )}
         </div>
       </main>
+
+      {/* Add Admin Modal */}
+      <AnimatePresence>
+        {isAddingAdmin && (
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[130] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden"
+            >
+              <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+                <h3 className="font-bold text-white">เพิ่มผู้ดูแลระบบใหม่</h3>
+                <button onClick={() => setIsAddingAdmin(false)} className="p-2 hover:bg-slate-800 rounded-full transition-colors">
+                  <X size={20} />
+                </button>
+              </div>
+              <form onSubmit={handleAddAdmin} className="p-6 space-y-4">
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-500 uppercase">เบอร์โทรศัพท์ (Username)</label>
+                  <input 
+                    type="text" 
+                    value={newAdminPhone}
+                    onChange={(e) => setNewAdminPhone(e.target.value)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                    placeholder="09XXXXXXXX"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-500 uppercase">รหัสผ่าน</label>
+                  <input 
+                    type="password" 
+                    value={newAdminPass}
+                    onChange={(e) => setNewAdminPass(e.target.value)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                    placeholder="••••••••"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-500 uppercase">บทบาท</label>
+                  <select 
+                    value={newAdminRole}
+                    onChange={(e) => setNewAdminRole(e.target.value)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                  >
+                    <option value="manager">Manager</option>
+                    <option value="staff">Staff</option>
+                    <option value="super_admin">Super Admin</option>
+                  </select>
+                </div>
+                <div className="flex gap-3 pt-2">
+                  <button 
+                    type="button"
+                    onClick={() => setIsAddingAdmin(false)}
+                    className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-all"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button 
+                    type="submit"
+                    className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20"
+                  >
+                    เพิ่ม Admin
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Credit Adjustment Modal */}
+      <AnimatePresence>
+        {adjustingCredit && (
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[130] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden"
+            >
+              <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+                <h3 className="font-bold text-white">ปรับเครดิตสมาชิก</h3>
+                <button onClick={() => setAdjustingCredit(null)} className="p-2 hover:bg-slate-800 rounded-full transition-colors">
+                  <X size={20} />
+                </button>
+              </div>
+              <form onSubmit={handleUpdateCredit} className="p-6 space-y-4">
+                <div className="flex items-center gap-4 p-4 bg-slate-800/50 rounded-xl border border-slate-700">
+                  <div className="w-10 h-10 bg-slate-700 rounded-full flex items-center justify-center">
+                    <User size={20} className="text-slate-400" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-white">{adjustingCredit.phone}</div>
+                    <div className="text-xs text-green-500">เครดิตปัจจุบัน: {adjustingCredit.credit.toLocaleString()} ฿</div>
+                  </div>
+                </div>
+                
+                <div className="grid grid-cols-2 gap-4">
+                  <button 
+                    type="button"
+                    onClick={() => setCreditType('add')}
+                    className={`py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${creditType === 'add' ? 'bg-green-600 text-white shadow-lg shadow-green-600/20' : 'bg-slate-800 text-slate-500'}`}
+                  >
+                    <Plus size={18} /> เพิ่มเครดิต
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => setCreditType('remove')}
+                    className={`py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${creditType === 'remove' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20' : 'bg-slate-800 text-slate-500'}`}
+                  >
+                    <Minus size={18} /> ลดเครดิต
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-2">จำนวนเงิน (฿)</label>
+                  <input 
+                    type="number" 
+                    value={creditAmount || ''}
+                    onChange={(e) => setCreditAmount(Number(e.target.value))}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                    placeholder="0.00"
+                    required
+                  />
+                </div>
+
+                <div className="flex gap-3 pt-2">
+                  <button 
+                    type="button"
+                    onClick={() => setAdjustingCredit(null)}
+                    className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-all"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button 
+                    type="submit"
+                    className={`flex-1 py-3 rounded-xl font-bold transition-all text-white shadow-lg ${creditType === 'add' ? 'bg-green-600 hover:bg-green-700 shadow-green-600/20' : 'bg-red-600 hover:bg-red-700 shadow-red-600/20'}`}
+                  >
+                    ยืนยันการปรับ
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* User Details Modal */}
       <AnimatePresence>

@@ -109,6 +109,9 @@ db.exec(`
   );
 `);
 
+// Helper functions
+const hashPassword = (password: string) => crypto.createHash('sha256').update(password).digest('hex');
+
 // Seed default roles if they don't exist
 const seedRoles = () => {
   const roles = [
@@ -172,8 +175,6 @@ try {
 } catch (e) {
   // Column already exists, ignore
 }
-
-const hashPassword = (password: string) => crypto.createHash('sha256').update(password).digest('hex');
 
 // Mock Data for Live Matches (Fallback)
 let liveMatches: any[] = [];
@@ -738,6 +739,23 @@ async function startServer() {
     }
   });
 
+  // Helper to check admin permissions
+  const checkAdminPermission = (phone: string, requiredPermission: string) => {
+    const user = db.prepare(`
+      SELECT u.role, r.permissions 
+      FROM users u 
+      LEFT JOIN admin_roles r ON u.role = r.name 
+      WHERE u.phone = ?
+    `).get(phone) as any;
+    
+    if (!user) return false;
+    if (user.role === 'super_admin') return true;
+    if (!user.permissions) return false;
+    
+    const permissions = JSON.parse(user.permissions);
+    return permissions.includes(requiredPermission);
+  };
+
   app.get("/api/admin/users", (req, res) => {
     const { adminPhone } = req.query;
     if (!adminPhone || !checkAdminPermission(adminPhone as string, 'users')) {
@@ -1103,6 +1121,60 @@ async function startServer() {
     }
   });
 
+  app.post("/api/admin/add-admin", (req, res) => {
+    const { adminPhone, phone, password, role } = req.body;
+    if (!adminPhone || !phone || !password || !role) {
+      return res.status(400).json({ error: "ข้อมูลไม่ครบถ้วน" });
+    }
+    
+    if (!checkAdminPermission(adminPhone, 'manage_roles')) {
+      return res.status(403).json({ error: "ไม่มีสิทธิ์ใช้งาน" });
+    }
+    
+    try {
+      // Check if user exists
+      const existing = db.prepare("SELECT id FROM users WHERE phone = ?").get(phone) as any;
+      if (existing) {
+        return res.status(400).json({ error: "เบอร์โทรศัพท์นี้มีในระบบแล้ว" });
+      }
+      
+      db.prepare("INSERT INTO users (phone, password, password_plain, role) VALUES (?, ?, ?, ?)")
+        .run(phone, hashPassword(password), password, role);
+      
+      // Log action
+      db.prepare("INSERT INTO audit_logs (admin_phone, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)")
+        .run(adminPhone, 'ADD_ADMIN', 'user', phone, `New Admin: ${phone}, Role: ${role}`);
+
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "เกิดข้อผิดพลาดในการเพิ่มผู้ดูแลระบบ" });
+    }
+  });
+
+  app.post("/api/admin/update-role", (req, res) => {
+    const { adminPhone, userId, newRole } = req.body;
+    if (!adminPhone || !userId || !newRole) {
+      return res.status(400).json({ error: "ข้อมูลไม่ครบถ้วน" });
+    }
+    
+    if (!checkAdminPermission(adminPhone, 'manage_roles')) {
+      return res.status(403).json({ error: "ไม่มีสิทธิ์ใช้งาน" });
+    }
+    
+    try {
+      db.prepare("UPDATE users SET role = ? WHERE id = ?").run(newRole, userId);
+      
+      // Log action
+      const user = db.prepare("SELECT phone FROM users WHERE id = ?").get(userId) as any;
+      db.prepare("INSERT INTO audit_logs (admin_phone, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)")
+        .run(adminPhone, 'UPDATE_ROLE', 'user', userId, `User: ${user?.phone}, New Role: ${newRole}`);
+
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "เกิดข้อผิดพลาดในการเปลี่ยนบทบาท" });
+    }
+  });
+
   app.post("/api/admin/reset-password", (req, res) => {
     const { adminPhone, userId, newPassword } = req.body;
     if (!adminPhone || !userId || !newPassword) {
@@ -1175,20 +1247,6 @@ async function startServer() {
       res.status(500).send("Error resetting admin password");
     }
   });
-
-  // Helper to check admin permissions
-  const checkAdminPermission = (phone: string, requiredPermission: string) => {
-    const user = db.prepare(`
-      SELECT r.permissions 
-      FROM users u 
-      JOIN admin_roles r ON u.role = r.name 
-      WHERE u.phone = ?
-    `).get(phone) as any;
-    
-    if (!user) return false;
-    const permissions = JSON.parse(user.permissions);
-    return permissions.includes(requiredPermission);
-  };
 
   app.post("/api/user/topup", (req, res) => {
     const { userId, amount } = req.body;
