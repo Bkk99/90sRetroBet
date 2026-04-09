@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, Users, LogOut, Eye, EyeOff, LayoutDashboard, Menu, Wallet, ArrowUpRight, ArrowDownLeft, Dices, RefreshCw } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
-import { searchTeam, getTeamLogo } from './services/sportService';
+import { searchTeam, getTeamLogo, getSportmonksFixture } from './services/sportService';
 
 // --- Types ---
 type BetType = 'home' | 'away' | 'over' | 'under';
@@ -2793,6 +2793,8 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
   const [loadingNews, setLoadingNews] = useState(true);
   const [ratings, setRatings] = useState<any>(null);
   const [loadingRatings, setLoadingRatings] = useState(true);
+  const [sportmonksData, setSportmonksData] = useState<any>(null);
+  const [loadingSportmonks, setLoadingSportmonks] = useState(false);
 
   useEffect(() => {
     // Simulate fetching data from a sports news API
@@ -2824,7 +2826,24 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
       }
     };
 
+    // Fetch Sportmonks data if fixture ID is available (Demo ID for now)
+    const fetchSportmonks = async () => {
+      setLoadingSportmonks(true);
+      try {
+        // Using the ID provided by the user as a demo
+        const data = await getSportmonksFixture(19427175, 'league;participants;venue;scores;state;events;odds.market;odds.bookmaker;predictions');
+        if (data && data.data) {
+          setSportmonksData(data.data);
+        }
+      } catch (err) {
+        console.error("Error fetching Sportmonks data:", err);
+      } finally {
+        setLoadingSportmonks(false);
+      }
+    };
+
     fetchRatings();
+    fetchSportmonks();
 
     return () => clearTimeout(timer);
   }, [match.home, match.away, match.id]);
@@ -2980,6 +2999,61 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
             <StatBar label="เตะมุม" home={stats.corners[0]} away={stats.corners[1]} />
             <StatBar label="ใบเหลือง" home={stats.yellowCards[0]} away={stats.yellowCards[1]} reverseColors />
             <StatBar label="ใบแดง" home={stats.redCards[0]} away={stats.redCards[1]} reverseColors />
+          </div>
+
+          {/* Sportmonks Data Section */}
+          <div className="space-y-4 mb-8">
+            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2 border-b border-slate-800 pb-2">
+              <Activity size={16} className="text-blue-500" />
+              ข้อมูลเชิงลึกจาก Sportmonks
+            </h4>
+            
+            {loadingSportmonks ? (
+              <div className="flex items-center justify-center py-12">
+                <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+              </div>
+            ) : sportmonksData ? (
+              <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50 space-y-4">
+                <div className="flex justify-between items-center">
+                  <div className="text-xs text-slate-400">สนาม: <span className="text-slate-200">{sportmonksData.venue?.name || 'N/A'}</span></div>
+                  <div className="text-xs text-slate-400">ลีก: <span className="text-slate-200">{sportmonksData.league?.name || 'N/A'}</span></div>
+                </div>
+                
+                {sportmonksData.predictions && sportmonksData.predictions.length > 0 && (
+                  <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
+                    <div className="text-[10px] font-bold text-blue-400 uppercase mb-1">AI Prediction</div>
+                    <div className="text-sm text-slate-200">
+                      {sportmonksData.predictions[0].developer_name}: {sportmonksData.predictions[0].prediction}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-bold text-slate-500 uppercase">เหตุการณ์สำคัญ</div>
+                    {sportmonksData.events?.slice(0, 5).map((event: any, idx: number) => (
+                      <div key={idx} className="text-xs text-slate-300 flex gap-2">
+                        <span className="text-slate-500">{event.minute}'</span>
+                        <span>{event.type?.name}: {event.player?.name || 'N/A'}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-bold text-slate-500 uppercase">ราคาล่าสุด (Odds)</div>
+                    {sportmonksData.odds?.slice(0, 3).map((odd: any, idx: number) => (
+                      <div key={idx} className="text-xs text-slate-300 flex justify-between">
+                        <span>{odd.market?.name}</span>
+                        <span className="text-yellow-500 font-bold">{odd.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="text-center py-8 text-slate-500 text-sm italic">
+                ไม่พบข้อมูล Sportmonks สำหรับคู่นี้
+              </div>
+            )}
           </div>
 
           {/* Player Ratings Section */}

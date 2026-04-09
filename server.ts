@@ -1002,6 +1002,26 @@ async function startServer() {
     }
   });
 
+  app.get("/api/sportmonks/fixture/:id", async (req, res) => {
+    const { id } = req.params;
+    const { includes } = req.query;
+    const token = process.env.SPORTMONKS_API_TOKEN;
+    
+    if (!token) {
+      return res.status(500).json({ error: "Sportmonks API token not configured" });
+    }
+
+    try {
+      const url = `https://api.sportmonks.com/v3/football/fixtures/${id}?api_token=${token}${includes ? `&includes=${includes}` : ''}`;
+      const response = await fetch(url);
+      const data = await response.json();
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching Sportmonks data:", error);
+      res.status(500).json({ error: "Failed to fetch Sportmonks data" });
+    }
+  });
+
   app.get("/api/initial-state", (req, res) => {
     res.json({
       liveMatches,
