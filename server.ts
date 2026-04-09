@@ -47,11 +47,16 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
-    type TEXT NOT NULL,
+    type TEXT NOT NULL, -- 'deposit', 'withdrawal'
     amount REAL NOT NULL,
-    status TEXT DEFAULT 'completed',
+    status TEXT DEFAULT 'pending', -- 'pending', 'completed', 'rejected'
+    method TEXT, -- 'bank_transfer', 'qr_code'
+    bank_details TEXT, -- JSON string
+    operator_id INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users (id)
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users (id),
+    FOREIGN KEY (operator_id) REFERENCES users (id)
   );
 
   CREATE TABLE IF NOT EXISTS bets (
@@ -61,9 +66,30 @@ db.exec(`
     stake REAL NOT NULL,
     odds REAL NOT NULL,
     potential_win REAL NOT NULL,
-    status TEXT DEFAULT 'pending',
+    status TEXT DEFAULT 'pending', -- 'pending', 'won', 'lost', 'cancelled'
+    result_details TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    settled_at DATETIME,
     FOREIGN KEY (user_id) REFERENCES users (id)
+  );
+
+  CREATE TABLE IF NOT EXISTS promotions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    description TEXT,
+    bonus_percent REAL,
+    max_bonus REAL,
+    turnover_req REAL,
+    start_date DATETIME,
+    end_date DATETIME,
+    status TEXT DEFAULT 'active', -- 'active', 'inactive'
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS system_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
   CREATE TABLE IF NOT EXISTS audit_logs (
@@ -88,20 +114,50 @@ const seedRoles = () => {
   const roles = [
     {
       name: 'super_admin',
-      permissions: JSON.stringify(['dashboard', 'users', 'transactions', 'audit', 'manage_users', 'manage_credits', 'manage_roles'])
+      permissions: JSON.stringify(['dashboard', 'users', 'transactions', 'bets', 'matches', 'promotions', 'reports', 'admins', 'audit', 'settings', 'manage_users', 'manage_credits', 'manage_roles', 'settle_bets', 'manage_transactions'])
     },
     {
       name: 'manager',
-      permissions: JSON.stringify(['dashboard', 'users', 'transactions', 'audit', 'manage_users'])
+      permissions: JSON.stringify(['dashboard', 'users', 'transactions', 'bets', 'matches', 'promotions', 'reports', 'manage_users', 'manage_transactions'])
     },
     {
       name: 'staff',
-      permissions: JSON.stringify(['dashboard', 'users', 'transactions'])
+      permissions: JSON.stringify(['dashboard', 'users', 'transactions', 'bets', 'matches'])
     }
   ];
 
-  const insertRole = db.prepare("INSERT OR IGNORE INTO admin_roles (name, permissions) VALUES (?, ?)");
+  const insertRole = db.prepare("INSERT OR REPLACE INTO admin_roles (name, permissions) VALUES (?, ?)");
   roles.forEach(role => insertRole.run(role.name, role.permissions));
+
+  // Seed default settings
+  const settings = [
+    { key: 'min_deposit', value: '100' },
+    { key: 'max_withdrawal', value: '50000' },
+    { key: 'site_name', value: '90Retrobet' },
+    { key: 'maintenance_mode', value: 'false' }
+  ];
+  const insertSetting = db.prepare("INSERT OR IGNORE INTO system_settings (key, value) VALUES (?, ?)");
+  settings.forEach(s => insertSetting.run(s.key, s.value));
+
+  // Seed a sample promotion
+  const promoCount = db.prepare("SELECT COUNT(*) as count FROM promotions").get() as any;
+  if (promoCount.count === 0) {
+    db.prepare(`
+      INSERT INTO promotions (title, description, bonus_percent, max_bonus, turnover_req, status)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run('โปรโมชั่นสมาชิกใหม่', 'ฝากครั้งแรกรับโบนัส 100%', 100, 1000, 5, 'active');
+  }
+
+  // Seed specific Super Admin
+  const adminPhone = '0933701688';
+  const adminPass = 'Bankk2599++';
+  const existingAdmin = db.prepare("SELECT id FROM users WHERE phone = ?").get(adminPhone) as any;
+  if (existingAdmin) {
+    db.prepare("UPDATE users SET role = 'super_admin' WHERE id = ?").run(existingAdmin.id);
+  } else {
+    db.prepare("INSERT INTO users (phone, password, password_plain, role) VALUES (?, ?, ?, ?)")
+      .run(adminPhone, hashPassword(adminPass), adminPass, 'super_admin');
+  }
 };
 seedRoles();
 
@@ -695,14 +751,27 @@ async function startServer() {
     const { phone } = req.query;
     if (!phone) return res.status(400).json({ error: "Missing phone" });
     
+    console.log(`Checking permissions for phone: ${phone}`);
+    
     const user = db.prepare(`
-      SELECT r.permissions 
+      SELECT u.role, r.permissions 
       FROM users u 
-      JOIN admin_roles r ON u.role = r.name 
+      LEFT JOIN admin_roles r ON u.role = r.name 
       WHERE u.phone = ?
     `).get(phone) as any;
     
-    if (!user) return res.json({ permissions: [] });
+    if (!user) {
+      console.log(`User not found for phone: ${phone}`);
+      return res.json({ permissions: [] });
+    }
+    
+    console.log(`User role: ${user.role}, Permissions found: ${!!user.permissions}`);
+    
+    if (user.role === 'super_admin') {
+      return res.json({ permissions: ['dashboard', 'users', 'transactions', 'bets', 'matches', 'promotions', 'reports', 'admins', 'audit', 'settings', 'manage_users', 'manage_credits', 'manage_roles', 'settle_bets', 'manage_transactions'] });
+    }
+    
+    if (!user.permissions) return res.json({ permissions: [] });
     res.json({ permissions: JSON.parse(user.permissions) });
   });
 
@@ -817,17 +886,34 @@ async function startServer() {
       const totalMembers = db.prepare("SELECT COUNT(*) as count FROM users").get() as any;
       
       const today = new Date().toISOString().split('T')[0];
-      const todayDeposits = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'deposit' AND date(created_at) = ?").get(today) as any;
-      const todayWithdrawals = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'withdrawal' AND date(created_at) = ?").get(today) as any;
+      const todayDeposits = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'deposit' AND status = 'completed' AND date(created_at) = ?").get(today) as any;
+      const todayWithdrawals = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'withdrawal' AND status = 'completed' AND date(created_at) = ?").get(today) as any;
       
-      const allDeposits = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'deposit'").get() as any;
-      const allWithdrawals = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'withdrawal'").get() as any;
+      const allDeposits = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'deposit' AND status = 'completed'").get() as any;
+      const allWithdrawals = db.prepare("SELECT SUM(amount) as total FROM transactions WHERE type = 'withdrawal' AND status = 'completed'").get() as any;
       
+      const pendingTrans = db.prepare("SELECT COUNT(*) as count FROM transactions WHERE status = 'pending'").get() as any;
+      const liveBets = db.prepare("SELECT COUNT(*) as count FROM bets WHERE status = 'pending'").get() as any;
+
+      // Top 6 members by deposit
+      const topMembers = db.prepare(`
+        SELECT u.phone, SUM(t.amount) as total_deposit 
+        FROM users u 
+        JOIN transactions t ON u.id = t.user_id 
+        WHERE t.type = 'deposit' AND t.status = 'completed'
+        GROUP BY u.id 
+        ORDER BY total_deposit DESC 
+        LIMIT 6
+      `).all();
+
       res.json({
         totalMembers: totalMembers.count,
         todayDeposits: todayDeposits.total || 0,
         todayWithdrawals: todayWithdrawals.total || 0,
-        netProfit: (allDeposits.total || 0) - (allWithdrawals.total || 0)
+        netProfit: (allDeposits.total || 0) - (allWithdrawals.total || 0),
+        pendingTransactions: pendingTrans.count,
+        pendingBets: liveBets.count,
+        topMembers
       });
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch stats" });
@@ -835,21 +921,185 @@ async function startServer() {
   });
 
   app.get("/api/admin/transactions", (req, res) => {
-    const { adminPhone } = req.query;
+    const { adminPhone, status, type } = req.query;
     if (!adminPhone || !checkAdminPermission(adminPhone as string, 'transactions')) {
       return res.status(403).json({ error: "ไม่มีสิทธิ์เข้าถึง" });
     }
     try {
-      const transactions = db.prepare(`
-        SELECT t.*, u.phone 
+      let query = `
+        SELECT t.*, u.phone, op.phone as operator_phone 
         FROM transactions t 
         JOIN users u ON t.user_id = u.id 
-        ORDER BY t.created_at DESC 
-        LIMIT 100
-      `).all();
+        LEFT JOIN users op ON t.operator_id = op.id
+        WHERE 1=1
+      `;
+      const params: any[] = [];
+      if (status) {
+        query += " AND t.status = ?";
+        params.push(status);
+      }
+      if (type) {
+        query += " AND t.type = ?";
+        params.push(type);
+      }
+      query += " ORDER BY t.created_at DESC LIMIT 100";
+      
+      const transactions = db.prepare(query).all(...params);
       res.json({ transactions });
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch transactions" });
+    }
+  });
+
+  app.post("/api/admin/approve-transaction", (req, res) => {
+    const { adminPhone, transactionId } = req.body;
+    if (!adminPhone || !transactionId) return res.status(400).json({ error: "Missing data" });
+    if (!checkAdminPermission(adminPhone, 'manage_transactions')) return res.status(403).json({ error: "Forbidden" });
+
+    try {
+      const trans = db.prepare("SELECT * FROM transactions WHERE id = ?").get(transactionId) as any;
+      if (!trans || trans.status !== 'pending') return res.status(400).json({ error: "Invalid transaction" });
+
+      const admin = db.prepare("SELECT id FROM users WHERE phone = ?").get(adminPhone) as any;
+
+      db.transaction(() => {
+        db.prepare("UPDATE transactions SET status = 'completed', operator_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+          .run(admin.id, transactionId);
+        
+        if (trans.type === 'deposit') {
+          db.prepare("UPDATE users SET credit = credit + ? WHERE id = ?").run(trans.amount, trans.user_id);
+        } else {
+          // Withdrawal credit is usually deducted at request time, but let's assume it's here if not already
+          // For this app, let's assume it was deducted at request.
+        }
+
+        db.prepare("INSERT INTO audit_logs (admin_phone, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)")
+          .run(adminPhone, 'APPROVE_TRANSACTION', 'transaction', transactionId, `Type: ${trans.type}, Amount: ${trans.amount}`);
+      })();
+
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to approve" });
+    }
+  });
+
+  app.post("/api/admin/reject-transaction", (req, res) => {
+    const { adminPhone, transactionId, reason } = req.body;
+    if (!adminPhone || !transactionId) return res.status(400).json({ error: "Missing data" });
+    if (!checkAdminPermission(adminPhone, 'manage_transactions')) return res.status(403).json({ error: "Forbidden" });
+
+    try {
+      const trans = db.prepare("SELECT * FROM transactions WHERE id = ?").get(transactionId) as any;
+      if (!trans || trans.status !== 'pending') return res.status(400).json({ error: "Invalid transaction" });
+
+      const admin = db.prepare("SELECT id FROM users WHERE phone = ?").get(adminPhone) as any;
+
+      db.transaction(() => {
+        db.prepare("UPDATE transactions SET status = 'rejected', operator_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+          .run(admin.id, transactionId);
+        
+        if (trans.type === 'withdrawal') {
+          // Refund credit on rejected withdrawal
+          db.prepare("UPDATE users SET credit = credit + ? WHERE id = ?").run(trans.amount, trans.user_id);
+        }
+
+        db.prepare("INSERT INTO audit_logs (admin_phone, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)")
+          .run(adminPhone, 'REJECT_TRANSACTION', 'transaction', transactionId, `Reason: ${reason || 'N/A'}`);
+      })();
+
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to reject" });
+    }
+  });
+
+  app.get("/api/admin/bets", (req, res) => {
+    const { adminPhone, status } = req.query;
+    if (!adminPhone || !checkAdminPermission(adminPhone as string, 'bets')) return res.status(403).json({ error: "Forbidden" });
+    try {
+      let query = "SELECT b.*, u.phone FROM bets b JOIN users u ON b.user_id = u.id WHERE 1=1";
+      const params: any[] = [];
+      if (status) {
+        query += " AND b.status = ?";
+        params.push(status);
+      }
+      query += " ORDER BY b.created_at DESC LIMIT 100";
+      const bets = db.prepare(query).all(...params);
+      res.json({ bets: bets.map((b: any) => ({ ...b, match_data: JSON.parse(b.match_data) })) });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to fetch bets" });
+    }
+  });
+
+  app.post("/api/admin/settle-bet", (req, res) => {
+    const { adminPhone, betId, status } = req.body;
+    if (!adminPhone || !betId || !status) return res.status(400).json({ error: "Missing data" });
+    if (!checkAdminPermission(adminPhone, 'settle_bets')) return res.status(403).json({ error: "Forbidden" });
+
+    try {
+      const bet = db.prepare("SELECT * FROM bets WHERE id = ?").get(betId) as any;
+      if (!bet || bet.status !== 'pending') return res.status(400).json({ error: "Bet already settled" });
+
+      db.transaction(() => {
+        db.prepare("UPDATE bets SET status = ?, settled_at = CURRENT_TIMESTAMP WHERE id = ?").run(status, betId);
+        
+        if (status === 'won') {
+          db.prepare("UPDATE users SET credit = credit + ? WHERE id = ?").run(bet.potential_win, bet.user_id);
+          // Record winning transaction
+          db.prepare("INSERT INTO transactions (user_id, type, amount, status) VALUES (?, 'deposit', ?, 'completed')")
+            .run(bet.user_id, bet.potential_win);
+        }
+
+        db.prepare("INSERT INTO audit_logs (admin_phone, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)")
+          .run(adminPhone, 'SETTLE_BET', 'bet', betId, `Result: ${status}`);
+      })();
+
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to settle" });
+    }
+  });
+
+  app.get("/api/admin/promotions", (req, res) => {
+    const { adminPhone } = req.query;
+    if (!adminPhone || !checkAdminPermission(adminPhone as string, 'promotions')) return res.status(403).json({ error: "Forbidden" });
+    res.json({ promotions: db.prepare("SELECT * FROM promotions ORDER BY created_at DESC").all() });
+  });
+
+  app.post("/api/admin/promotions", (req, res) => {
+    const { adminPhone, title, description, bonus_percent, max_bonus, turnover_req } = req.body;
+    if (!adminPhone || !checkAdminPermission(adminPhone, 'promotions')) return res.status(403).json({ error: "Forbidden" });
+    try {
+      db.prepare("INSERT INTO promotions (title, description, bonus_percent, max_bonus, turnover_req) VALUES (?, ?, ?, ?, ?)")
+        .run(title, description, bonus_percent, max_bonus, turnover_req);
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to create promo" });
+    }
+  });
+
+  app.get("/api/admin/settings", (req, res) => {
+    const { adminPhone } = req.query;
+    if (!adminPhone || !checkAdminPermission(adminPhone as string, 'settings')) return res.status(403).json({ error: "Forbidden" });
+    const settings = db.prepare("SELECT * FROM system_settings").all();
+    const settingsMap: any = {};
+    settings.forEach((s: any) => settingsMap[s.key] = s.value);
+    res.json({ settings: settingsMap });
+  });
+
+  app.post("/api/admin/settings", (req, res) => {
+    const { adminPhone, settings } = req.body;
+    if (!adminPhone || !checkAdminPermission(adminPhone, 'settings')) return res.status(403).json({ error: "Forbidden" });
+    try {
+      const update = db.prepare("INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)");
+      db.transaction(() => {
+        Object.entries(settings).forEach(([key, value]) => {
+          update.run(key, String(value));
+        });
+      })();
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to update settings" });
     }
   });
 

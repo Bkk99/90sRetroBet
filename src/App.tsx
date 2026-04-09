@@ -1,6 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, Users, LogOut, Eye, EyeOff, LayoutDashboard, Menu, Wallet, ArrowUpRight, ArrowDownLeft, Dices, RefreshCw } from 'lucide-react';
+import { 
+  Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, 
+  Trophy, Flame, Plus, Search, History, Ticket, Check, Minus, Newspaper, Activity, 
+  ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, Users, LogOut, Eye, EyeOff, 
+  LayoutDashboard, Menu, Wallet, ArrowUpRight, ArrowDownLeft, Dices, RefreshCw, 
+  Settings, Shield, Gift, BarChart3, FileText, CheckCircle, XCircle, Ban, Star, 
+  CreditCard, Landmark, Filter, Calendar
+} from 'lucide-react';
+import { 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, 
+  LineChart, Line, AreaChart, Area, PieChart, Pie, Cell 
+} from 'recharts';
 import { Toaster, toast } from 'sonner';
 import { searchTeam, getTeamLogo, getSportmonksFixture, getSportmonksInPlayLivescores } from './services/sportService';
 
@@ -1536,39 +1547,47 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
 }
 
 function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: User }) {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'users' | 'transactions' | 'audit'>('dashboard');
+  const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [users, setUsers] = useState<any[]>([]);
   const [stats, setStats] = useState<any>({
     totalMembers: 0,
     todayDeposits: 0,
     todayWithdrawals: 0,
-    netProfit: 0
+    netProfit: 0,
+    pendingTransactions: 0,
+    pendingBets: 0,
+    topMembers: []
   });
   const [transactions, setTransactions] = useState<any[]>([]);
+  const [bets, setBets] = useState<any[]>([]);
+  const [promotions, setPromotions] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [systemSettings, setSystemSettings] = useState<any>({});
   const [permissions, setPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  
+  // Filters
+  const [userFilter, setUserFilter] = useState('all');
+  const [transFilter, setTransFilter] = useState('pending');
+  const [betFilter, setBetFilter] = useState('pending');
+  const [searchTerm, setSearchTerm] = useState('');
+
   const [resettingUser, setResettingUser] = useState<any | null>(null);
-  const [selectedUserDetails, setSelectedUserDetails] = useState<any | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
-  const [visiblePasswords, setVisiblePasswords] = useState<Record<number, boolean>>({});
+  const [selectedUserDetails, setSelectedUserDetails] = useState<any | null>(null);
+  const [showPromoModal, setShowPromoModal] = useState(false);
+  const [newPromo, setNewPromo] = useState({ title: '', description: '', bonus_percent: 0, max_bonus: 0, turnover_req: 0 });
+  
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [adminAuth, setAdminAuth] = useState(false);
   const [adminPass, setAdminPass] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   useEffect(() => {
     if (currentUser && currentUser.role === 'super_admin') {
       setAdminAuth(true);
     }
   }, [currentUser]);
-
-  const togglePasswordVisibility = (userId: number) => {
-    setVisiblePasswords(prev => ({
-      ...prev,
-      [userId]: !prev[userId]
-    }));
-  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -1577,24 +1596,17 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
       
       const fetchJson = async (url: string) => {
         const res = await fetch(url);
-        const contentType = res.headers.get("content-type");
-        if (!res.ok) {
-          if (contentType && contentType.includes("application/json")) {
-            const errData = await res.json();
-            throw new Error(errData.error || `Error ${res.status}`);
-          }
-          throw new Error(`Request failed with status ${res.status}`);
-        }
-        if (!contentType || !contentType.includes("application/json")) {
-          throw new Error("Server returned non-JSON response. Check if the API route is correctly defined.");
-        }
+        if (!res.ok) throw new Error(`Error ${res.status}`);
         return res.json();
       };
 
-      const [usersData, statsData, transData, logsData, permData] = await Promise.all([
+      const [usersData, statsData, transData, betsData, promosData, settingsData, logsData, permData] = await Promise.all([
         fetchJson(`/api/admin/users${query}`),
         fetchJson(`/api/admin/stats${query}`),
-        fetchJson(`/api/admin/transactions${query}`),
+        fetchJson(`/api/admin/transactions${query}&status=${transFilter}`),
+        fetchJson(`/api/admin/bets${query}&status=${betFilter}`),
+        fetchJson(`/api/admin/promotions${query}`),
+        fetchJson(`/api/admin/settings${query}`),
         fetchJson(`/api/admin/audit-logs${query}`),
         fetchJson(`/api/admin/permissions?phone=${encodeURIComponent(currentUser.phone)}`)
       ]);
@@ -1602,24 +1614,55 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
       setUsers(usersData.users || []);
       setStats(statsData || {});
       setTransactions(transData.transactions || []);
+      setBets(betsData.bets || []);
+      setPromotions(promosData.promotions || []);
+      setSystemSettings(settingsData.settings || {});
       setAuditLogs(logsData.logs || []);
       setPermissions(permData.permissions || []);
       
-      // Set initial tab based on first available permission
-      if (permData.permissions && permData.permissions.length > 0) {
-        if (!permData.permissions.includes(activeTab)) {
-          setActiveTab(permData.permissions[0]);
-        }
+      if (permData.permissions?.length > 0 && !permData.permissions.includes(activeTab)) {
+        setActiveTab(permData.permissions[0]);
       }
     } catch (err: any) {
-      console.error("AdminPanel: Fetch error:", err);
       toast.error(err.message || "เกิดข้อผิดพลาดในการดึงข้อมูล");
     } finally {
       setLoading(false);
     }
   };
 
+  useEffect(() => {
+    if (adminAuth) fetchData();
+  }, [adminAuth, transFilter, betFilter]);
+
   const hasPermission = (p: string) => permissions.includes(p);
+
+  const handleApproveTrans = async (id: number) => {
+    try {
+      const res = await fetch('/api/admin/approve-transaction', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminPhone: currentUser.phone, transactionId: id })
+      });
+      if (res.ok) {
+        toast.success("อนุมัติรายการสำเร็จ");
+        fetchData();
+      }
+    } catch (err) { toast.error("เกิดข้อผิดพลาด"); }
+  };
+
+  const handleSettleBet = async (id: number, status: string) => {
+    try {
+      const res = await fetch('/api/admin/settle-bet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminPhone: currentUser.phone, betId: id, status })
+      });
+      if (res.ok) {
+        toast.success(`ปรับสถานะบิลเป็น ${status} สำเร็จ`);
+        fetchData();
+      }
+    } catch (err) { toast.error("เกิดข้อผิดพลาด"); }
+  };
 
   useEffect(() => {
     if (!adminAuth) return;
@@ -1762,42 +1805,120 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
           {sidebarOpen && <span className="font-bold text-white truncate">ADMIN PANEL</span>}
         </div>
 
-        <nav className="flex-1 p-4 space-y-2">
-          {hasPermission('dashboard') && (
-            <button 
-              onClick={() => setActiveTab('dashboard')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'dashboard' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
-            >
-              <LayoutDashboard size={20} />
-              {sidebarOpen && <span className="font-medium">แดชบอร์ด</span>}
-            </button>
-          )}
-          {hasPermission('users') && (
-            <button 
-              onClick={() => setActiveTab('users')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'users' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
-            >
-              <Users size={20} />
-              {sidebarOpen && <span className="font-medium">จัดการสมาชิก</span>}
-            </button>
-          )}
-          {hasPermission('transactions') && (
-            <button 
-              onClick={() => setActiveTab('transactions')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'transactions' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
-            >
-              <History size={20} />
-              {sidebarOpen && <span className="font-medium">ประวัติธุรกรรม</span>}
-            </button>
-          )}
-          {hasPermission('audit') && (
-            <button 
-              onClick={() => setActiveTab('audit')}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'audit' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
-            >
-              <Clock size={20} />
-              {sidebarOpen && <span className="font-medium">Audit Log</span>}
-            </button>
+        <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
+          {loading ? (
+            <div className="flex flex-col gap-4 p-4">
+              {[1, 2, 3, 4, 5].map(i => (
+                <div key={i} className="h-10 w-full bg-slate-800 rounded-xl animate-pulse" />
+              ))}
+            </div>
+          ) : (
+            <>
+              {permissions.length === 0 && (
+                <div className="p-4 text-xs text-slate-500 text-center italic bg-slate-800/50 rounded-xl mb-4">
+                  ไม่พบสิทธิ์การใช้งาน <br/>
+                  กรุณาติดต่อ Super Admin
+                  <button 
+                    onClick={fetchData}
+                    className="mt-2 w-full py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg flex items-center justify-center gap-2"
+                  >
+                    <RefreshCw size={14} /> รีเฟรช
+                  </button>
+                </div>
+              )}
+              {hasPermission('dashboard') && (
+                <button 
+                  onClick={() => setActiveTab('dashboard')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'dashboard' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                >
+                  <LayoutDashboard size={20} />
+                  {sidebarOpen && <span className="font-medium">แดชบอร์ด</span>}
+                </button>
+              )}
+              {hasPermission('users') && (
+                <button 
+                  onClick={() => setActiveTab('users')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'users' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                >
+                  <Users size={20} />
+                  {sidebarOpen && <span className="font-medium">สมาชิก</span>}
+                </button>
+              )}
+              {hasPermission('transactions') && (
+                <button 
+                  onClick={() => setActiveTab('transactions')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'transactions' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                >
+                  <Landmark size={20} />
+                  {sidebarOpen && <span className="font-medium">ฝาก-ถอน</span>}
+                  {stats.pendingTransactions > 0 && <span className="ml-auto bg-yellow-500 text-slate-950 text-[10px] font-bold px-1.5 py-0.5 rounded-full">{stats.pendingTransactions}</span>}
+                </button>
+              )}
+              {hasPermission('bets') && (
+                <button 
+                  onClick={() => setActiveTab('bets')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'bets' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                >
+                  <Ticket size={20} />
+                  {sidebarOpen && <span className="font-medium">บิลเดิมพัน</span>}
+                  {stats.pendingBets > 0 && <span className="ml-auto bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{stats.pendingBets}</span>}
+                </button>
+              )}
+              {hasPermission('matches') && (
+                <button 
+                  onClick={() => setActiveTab('matches')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'matches' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                >
+                  <Activity size={20} />
+                  {sidebarOpen && <span className="font-medium">คู่แข่งขัน</span>}
+                </button>
+              )}
+              {hasPermission('promotions') && (
+                <button 
+                  onClick={() => setActiveTab('promotions')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'promotions' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                >
+                  <Gift size={20} />
+                  {sidebarOpen && <span className="font-medium">โปรโมชั่น</span>}
+                </button>
+              )}
+              {hasPermission('reports') && (
+                <button 
+                  onClick={() => setActiveTab('reports')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'reports' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                >
+                  <BarChart3 size={20} />
+                  {sidebarOpen && <span className="font-medium">รายงาน</span>}
+                </button>
+              )}
+              {hasPermission('admins') && (
+                <button 
+                  onClick={() => setActiveTab('admins')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'admins' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                >
+                  <Shield size={20} />
+                  {sidebarOpen && <span className="font-medium">ผู้ดูแลระบบ</span>}
+                </button>
+              )}
+              {hasPermission('audit') && (
+                <button 
+                  onClick={() => setActiveTab('audit')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'audit' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                >
+                  <FileText size={20} />
+                  {sidebarOpen && <span className="font-medium">Audit Log</span>}
+                </button>
+              )}
+              {hasPermission('settings') && (
+                <button 
+                  onClick={() => setActiveTab('settings')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'settings' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                >
+                  <Settings size={20} />
+                  {sidebarOpen && <span className="font-medium">ตั้งค่าระบบ</span>}
+                </button>
+              )}
+            </>
           )}
         </nav>
 
@@ -1838,45 +1959,126 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
           {activeTab === 'dashboard' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm">
-                  <div className="flex items-center justify-between mb-4">
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-full -mr-12 -mt-12 transition-transform group-hover:scale-150 duration-500" />
+                  <div className="flex items-center justify-between mb-4 relative z-10">
                     <div className="w-12 h-12 bg-blue-500/10 rounded-xl flex items-center justify-center border border-blue-500/20">
                       <Users size={24} className="text-blue-500" />
                     </div>
                   </div>
-                  <div className="text-slate-400 text-sm font-medium mb-1">สมาชิกทั้งหมด</div>
-                  <div className="text-3xl font-bold text-white">{stats.totalMembers.toLocaleString()}</div>
+                  <div className="text-slate-400 text-sm font-medium mb-1 relative z-10">สมาชิกทั้งหมด</div>
+                  <div className="text-3xl font-bold text-white relative z-10">{stats.totalMembers.toLocaleString()}</div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm">
-                  <div className="flex items-center justify-between mb-4">
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-green-500/5 rounded-full -mr-12 -mt-12 transition-transform group-hover:scale-150 duration-500" />
+                  <div className="flex items-center justify-between mb-4 relative z-10">
                     <div className="w-12 h-12 bg-green-500/10 rounded-xl flex items-center justify-center border border-green-500/20">
                       <ArrowUpRight size={24} className="text-green-500" />
                     </div>
                   </div>
-                  <div className="text-slate-400 text-sm font-medium mb-1">ฝากวันนี้</div>
-                  <div className="text-3xl font-bold text-green-500">+{stats.todayDeposits.toLocaleString()} ฿</div>
+                  <div className="text-slate-400 text-sm font-medium mb-1 relative z-10">ฝากวันนี้</div>
+                  <div className="text-3xl font-bold text-green-500 relative z-10">+{stats.todayDeposits.toLocaleString()} ฿</div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm">
-                  <div className="flex items-center justify-between mb-4">
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-red-500/5 rounded-full -mr-12 -mt-12 transition-transform group-hover:scale-150 duration-500" />
+                  <div className="flex items-center justify-between mb-4 relative z-10">
                     <div className="w-12 h-12 bg-red-500/10 rounded-xl flex items-center justify-center border border-red-500/20">
                       <ArrowDownLeft size={24} className="text-red-500" />
                     </div>
                   </div>
-                  <div className="text-slate-400 text-sm font-medium mb-1">ถอนวันนี้</div>
-                  <div className="text-3xl font-bold text-red-500">-{stats.todayWithdrawals.toLocaleString()} ฿</div>
+                  <div className="text-slate-400 text-sm font-medium mb-1 relative z-10">ถอนวันนี้</div>
+                  <div className="text-3xl font-bold text-red-500 relative z-10">-{stats.todayWithdrawals.toLocaleString()} ฿</div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm">
-                  <div className="flex items-center justify-between mb-4">
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-yellow-500/5 rounded-full -mr-12 -mt-12 transition-transform group-hover:scale-150 duration-500" />
+                  <div className="flex items-center justify-between mb-4 relative z-10">
                     <div className="w-12 h-12 bg-yellow-500/10 rounded-xl flex items-center justify-center border border-yellow-500/20">
                       <Wallet size={24} className="text-yellow-500" />
                     </div>
                   </div>
-                  <div className="text-slate-400 text-sm font-medium mb-1">กำไรสุทธิ</div>
-                  <div className={`text-3xl font-bold ${stats.netProfit >= 0 ? 'text-green-500' : 'text-red-500'}`}>
+                  <div className="text-slate-400 text-sm font-medium mb-1 relative z-10">กำไรสุทธิ</div>
+                  <div className={`text-3xl font-bold relative z-10 ${stats.netProfit >= 0 ? 'text-green-500' : 'text-red-500'}`}>
                     {stats.netProfit.toLocaleString()} ฿
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-6">
+                  <div className="flex items-center justify-between mb-6">
+                    <h3 className="font-bold text-white flex items-center gap-2">
+                      <BarChart3 size={18} className="text-red-500" />
+                      ภาพรวมธุรกรรม (7 วันล่าสุด)
+                    </h3>
+                  </div>
+                  <div className="h-[300px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={[
+                        { name: '03/04', deposit: 45000, withdraw: 32000 },
+                        { name: '04/04', deposit: 52000, withdraw: 28000 },
+                        { name: '05/04', deposit: 38000, withdraw: 41000 },
+                        { name: '06/04', deposit: 61000, withdraw: 35000 },
+                        { name: '07/04', deposit: 55000, withdraw: 30000 },
+                        { name: '08/04', deposit: 48000, withdraw: 25000 },
+                        { name: '09/04', deposit: stats.todayDeposits, withdraw: stats.todayWithdrawals },
+                      ]}>
+                        <defs>
+                          <linearGradient id="colorDep" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#22c55e" stopOpacity={0.3}/>
+                            <stop offset="95%" stopColor="#22c55e" stopOpacity={0}/>
+                          </linearGradient>
+                          <linearGradient id="colorWith" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#ef4444" stopOpacity={0.3}/>
+                            <stop offset="95%" stopColor="#ef4444" stopOpacity={0}/>
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                        <XAxis dataKey="name" stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
+                        <YAxis stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(v) => `${v/1000}k`} />
+                        <RechartsTooltip 
+                          contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px' }}
+                          itemStyle={{ fontSize: '12px' }}
+                        />
+                        <Area type="monotone" dataKey="deposit" stroke="#22c55e" fillOpacity={1} fill="url(#colorDep)" strokeWidth={2} name="ฝาก" />
+                        <Area type="monotone" dataKey="withdraw" stroke="#ef4444" fillOpacity={1} fill="url(#colorWith)" strokeWidth={2} name="ถอน" />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+                  <div className="p-4 border-b border-slate-800 bg-slate-800/30 flex items-center justify-between">
+                    <h3 className="font-bold text-white flex items-center gap-2">
+                      <Star size={18} className="text-yellow-500" />
+                      อันดับสมาชิก Top 6
+                    </h3>
+                  </div>
+                  <div className="divide-y divide-slate-800">
+                    {stats.topMembers?.map((member: any, idx: number) => (
+                      <div key={idx} className="p-4 flex items-center justify-between hover:bg-slate-800/50 transition-colors">
+                        <div className="flex items-center gap-3">
+                          <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${
+                            idx === 0 ? 'bg-yellow-500/20 text-yellow-500 border border-yellow-500/30' :
+                            idx === 1 ? 'bg-slate-300/20 text-slate-300 border border-slate-300/30' :
+                            idx === 2 ? 'bg-orange-500/20 text-orange-500 border border-orange-500/30' :
+                            'bg-slate-800 text-slate-500'
+                          }`}>
+                            {idx + 1}
+                          </div>
+                          <div>
+                            <div className="text-sm font-bold text-white">{member.phone}</div>
+                            <div className="text-[10px] text-slate-500 uppercase">VIP Member</div>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-sm font-bold text-green-500">{member.total_deposit.toLocaleString()} ฿</div>
+                          <div className="text-[10px] text-slate-500 uppercase">ยอดฝากรวม</div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -1884,36 +2086,38 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
                   <div className="p-4 border-b border-slate-800 bg-slate-800/30 flex items-center justify-between">
-                    <h3 className="font-bold text-white">สมาชิกใหม่ล่าสุด</h3>
-                    <button onClick={() => setActiveTab('users')} className="text-xs text-red-500 font-bold hover:underline">ดูทั้งหมด</button>
+                    <h3 className="font-bold text-white">บิลเดิมพัน LIVE</h3>
+                    <button onClick={() => setActiveTab('bets')} className="text-xs text-red-500 font-bold hover:underline">ดูทั้งหมด</button>
                   </div>
                   <div className="divide-y divide-slate-800">
-                    {users.slice(0, 5).map(user => (
-                      <div key={user.id} className="p-4 flex items-center justify-between hover:bg-slate-800/50 transition-colors">
+                    {bets.slice(0, 5).map(bet => (
+                      <div key={bet.id} className="p-4 flex items-center justify-between hover:bg-slate-800/50 transition-colors">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 bg-slate-800 rounded-full flex items-center justify-center border border-slate-700">
-                            <User size={18} className="text-slate-500" />
+                            <Activity size={18} className="text-red-500 animate-pulse" />
                           </div>
                           <div>
-                            <div className="text-sm font-bold text-white">{user.phone}</div>
-                            <div className="text-[10px] text-slate-500">{new Date(user.created_at).toLocaleDateString('th-TH')}</div>
+                            <div className="text-sm font-bold text-white">{bet.phone}</div>
+                            <div className="text-[10px] text-slate-500">{bet.match_data?.home} vs {bet.match_data?.away}</div>
                           </div>
                         </div>
                         <div className="text-right">
-                          <div className="text-sm font-bold text-green-500">{user.credit.toLocaleString()} ฿</div>
+                          <div className="text-sm font-bold text-white">{bet.stake.toLocaleString()} ฿</div>
+                          <div className="text-[10px] text-yellow-500 uppercase">@{bet.odds}</div>
                         </div>
                       </div>
                     ))}
+                    {bets.length === 0 && <div className="p-8 text-center text-slate-500 text-sm">ไม่มีบิลเดิมพันที่กำลังรอผล</div>}
                   </div>
                 </div>
 
                 <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
                   <div className="p-4 border-b border-slate-800 bg-slate-800/30 flex items-center justify-between">
-                    <h3 className="font-bold text-white">ธุรกรรมล่าสุด</h3>
+                    <h3 className="font-bold text-white">ธุรกรรมรอดำเนินการ</h3>
                     <button onClick={() => setActiveTab('transactions')} className="text-xs text-red-500 font-bold hover:underline">ดูทั้งหมด</button>
                   </div>
                   <div className="divide-y divide-slate-800">
-                    {transactions.slice(0, 5).map(tx => (
+                    {transactions.filter(t => t.status === 'pending').slice(0, 5).map(tx => (
                       <div key={tx.id} className="p-4 flex items-center justify-between hover:bg-slate-800/50 transition-colors">
                         <div className="flex items-center gap-3">
                           <div className={`w-10 h-10 rounded-full flex items-center justify-center border ${tx.type === 'deposit' ? 'bg-green-500/10 border-green-500/20' : 'bg-red-500/10 border-red-500/20'}`}>
@@ -1924,16 +2128,21 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
                             <div className="text-[10px] text-slate-500">{new Date(tx.created_at).toLocaleString('th-TH')}</div>
                           </div>
                         </div>
-                        <div className="text-right">
-                          <div className={`text-sm font-bold ${tx.type === 'deposit' ? 'text-green-500' : 'text-red-500'}`}>
-                            {tx.type === 'deposit' ? '+' : '-'}{tx.amount.toLocaleString()} ฿
+                        <div className="flex items-center gap-2">
+                          <div className="text-right mr-4">
+                            <div className={`text-sm font-bold ${tx.type === 'deposit' ? 'text-green-500' : 'text-red-500'}`}>
+                              {tx.amount.toLocaleString()} ฿
+                            </div>
+                            <div className="text-[10px] text-slate-500 uppercase">{tx.type}</div>
                           </div>
-                          <div className="text-[10px] text-slate-500 uppercase">{tx.type}</div>
+                          <button onClick={() => handleApproveTrans(tx.id)} className="p-2 bg-green-500/10 text-green-500 hover:bg-green-500 rounded-lg transition-all hover:text-white">
+                            <Check size={16} />
+                          </button>
                         </div>
                       </div>
                     ))}
-                    {transactions.length === 0 && (
-                      <div className="p-8 text-center text-slate-500 text-sm">ยังไม่มีรายการธุรกรรม</div>
+                    {transactions.filter(t => t.status === 'pending').length === 0 && (
+                      <div className="p-8 text-center text-slate-500 text-sm">ไม่มีรายการรอดำเนินการ</div>
                     )}
                   </div>
                 </div>
@@ -1942,146 +2151,460 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
           )}
 
           {activeTab === 'users' && (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-              <div className="p-4 border-b border-slate-800 bg-slate-800/30 flex items-center justify-between">
-                <h3 className="font-bold text-white">จัดการสมาชิกทั้งหมด ({users.length})</h3>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
+                <div className="flex items-center gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                  {['all', 'active', 'vip', 'banned'].map(f => (
+                    <button 
+                      key={f}
+                      onClick={() => setUserFilter(f)}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase transition-all ${userFilter === f ? 'bg-red-600 text-white shadow-lg shadow-red-600/20' : 'text-slate-500 hover:text-slate-300'}`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
                   <input 
                     type="text" 
                     placeholder="ค้นหาเบอร์โทรศัพท์..." 
-                    className="bg-slate-800 border border-slate-700 rounded-lg pl-9 pr-4 py-1.5 text-xs text-white outline-none focus:ring-1 focus:ring-red-500"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-red-500"
                   />
                 </div>
               </div>
-              
-              <div className="overflow-x-auto">
+
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm text-slate-300">
+                    <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+                      <tr>
+                        <th className="px-6 py-4">สมาชิก</th>
+                        <th className="px-6 py-4">เครดิต</th>
+                        <th className="px-6 py-4">สถานะ</th>
+                        <th className="px-6 py-4">ฝาก-ถอนรวม</th>
+                        <th className="px-6 py-4">วันที่สมัคร</th>
+                        <th className="px-6 py-4 text-right">จัดการ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {users.filter(u => u.phone.includes(searchTerm)).map((user) => (
+                        <tr key={user.id} className="hover:bg-slate-800/30 transition-colors group">
+                          <td className="px-6 py-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 bg-slate-800 rounded-full flex items-center justify-center border border-slate-700 group-hover:border-red-500/50 transition-colors">
+                                <User size={18} className="text-slate-500 group-hover:text-red-500" />
+                              </div>
+                              <div>
+                                <div className="font-bold text-white">{user.phone}</div>
+                                <div className="text-[10px] text-slate-500">ID: #{user.id}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="font-bold text-green-500">{user.credit.toLocaleString()} ฿</div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                              user.status === 'banned' ? 'bg-red-500 text-white' : 
+                              user.role === 'vip' ? 'bg-yellow-500/20 text-yellow-500 border border-yellow-500/30' :
+                              'bg-slate-800 text-slate-400 border border-slate-700'
+                            }`}>
+                              {user.status === 'banned' ? 'BANNED' : user.role}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="text-xs">
+                              <div className="text-green-500">ฝาก: 1,500 ฿</div>
+                              <div className="text-red-500">ถอน: 500 ฿</div>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 text-xs text-slate-500">
+                            {new Date(user.created_at).toLocaleDateString('th-TH')}
+                          </td>
+                          <td className="px-6 py-4 text-right">
+                            <div className="flex items-center justify-end gap-2">
+                              <button onClick={() => fetchUserDetails(user.id)} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-all">
+                                <FileText size={16} />
+                              </button>
+                              {hasPermission('manage_users') && (
+                                <>
+                                  <button onClick={() => handleToggleBan(user)} className={`p-2 rounded-lg transition-all ${user.status === 'banned' ? 'bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-white' : 'bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white'}`}>
+                                    {user.status === 'banned' ? <CheckCircle size={16} /> : <Ban size={16} />}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'transactions' && (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
+                <div className="flex items-center gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                  {['pending', 'completed', 'rejected', 'all'].map(f => (
+                    <button 
+                      key={f}
+                      onClick={() => setTransFilter(f)}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase transition-all ${transFilter === f ? 'bg-red-600 text-white shadow-lg shadow-red-600/20' : 'text-slate-500 hover:text-slate-300'}`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm text-slate-300">
+                    <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+                      <tr>
+                        <th className="px-6 py-4">ผู้ใช้งาน</th>
+                        <th className="px-6 py-4">ประเภท</th>
+                        <th className="px-6 py-4">จำนวนเงิน</th>
+                        <th className="px-6 py-4">วิธีโอน/ธนาคาร</th>
+                        <th className="px-6 py-4">สถานะ</th>
+                        <th className="px-6 py-4">ผู้ดำเนินการ</th>
+                        <th className="px-6 py-4 text-right">จัดการ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {transactions.map((tx) => (
+                        <tr key={tx.id} className="hover:bg-slate-800/30 transition-colors">
+                          <td className="px-6 py-4">
+                            <div className="font-bold text-white">{tx.phone}</div>
+                            <div className="text-[10px] text-slate-500">{new Date(tx.created_at).toLocaleString('th-TH')}</div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${tx.type === 'deposit' ? 'text-green-500 bg-green-500/10' : 'text-red-500 bg-red-500/10'}`}>
+                              {tx.type === 'deposit' ? 'ฝากเงิน' : 'ถอนเงิน'}
+                            </span>
+                          </td>
+                          <td className={`px-6 py-4 font-bold ${tx.type === 'deposit' ? 'text-green-500' : 'text-red-500'}`}>
+                            {tx.amount.toLocaleString()} ฿
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="text-xs">
+                              <div className="text-white font-medium">{tx.method === 'bank_transfer' ? 'โอนผ่านธนาคาร' : 'QR Code'}</div>
+                              <div className="text-slate-500 text-[10px]">กสิกรไทย (KBANK)</div>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              tx.status === 'completed' ? 'bg-green-500/20 text-green-500' :
+                              tx.status === 'rejected' ? 'bg-red-500/20 text-red-500' :
+                              'bg-yellow-500/20 text-yellow-500'
+                            }`}>
+                              {tx.status}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4 text-xs text-slate-500">
+                            {tx.operator_phone || '-'}
+                          </td>
+                          <td className="px-6 py-4 text-right">
+                            {tx.status === 'pending' && hasPermission('manage_transactions') && (
+                              <div className="flex items-center justify-end gap-2">
+                                <button onClick={() => handleApproveTrans(tx.id)} className="p-2 bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-white rounded-lg transition-all">
+                                  <Check size={16} />
+                                </button>
+                                <button className="p-2 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded-lg transition-all">
+                                  <X size={16} />
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'bets' && (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
+                <div className="flex items-center gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                  {['pending', 'won', 'lost', 'all'].map(f => (
+                    <button 
+                      key={f}
+                      onClick={() => setBetFilter(f)}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase transition-all ${betFilter === f ? 'bg-red-600 text-white shadow-lg shadow-red-600/20' : 'text-slate-500 hover:text-slate-300'}`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm text-slate-300">
+                    <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+                      <tr>
+                        <th className="px-6 py-4">ผู้ใช้งาน/เวลา</th>
+                        <th className="px-6 py-4">รายละเอียดการเดิมพัน</th>
+                        <th className="px-6 py-4">ยอดเดิมพัน</th>
+                        <th className="px-6 py-4">อัตราจ่าย</th>
+                        <th className="px-6 py-4">ผลตอบแทน</th>
+                        <th className="px-6 py-4">สถานะ</th>
+                        <th className="px-6 py-4 text-right">จัดการ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                      {bets.map((bet) => (
+                        <tr key={bet.id} className="hover:bg-slate-800/30 transition-colors">
+                          <td className="px-6 py-4">
+                            <div className="font-bold text-white">{bet.phone}</div>
+                            <div className="text-[10px] text-slate-500">{new Date(bet.created_at).toLocaleString('th-TH')}</div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="text-xs">
+                              <div className="text-white font-bold">{bet.match_data?.home} vs {bet.match_data?.away}</div>
+                              <div className="text-slate-500">{bet.match_data?.leagueName}</div>
+                              <div className="text-red-500 font-medium mt-1">เลือก: {bet.match_data?.selection} ({bet.match_data?.hdp || bet.match_data?.ou})</div>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 font-bold text-white">
+                            {bet.stake.toLocaleString()} ฿
+                          </td>
+                          <td className="px-6 py-4 text-yellow-500 font-bold">
+                            @{bet.odds}
+                          </td>
+                          <td className="px-6 py-4 font-bold text-green-500">
+                            {bet.potential_win.toLocaleString()} ฿
+                          </td>
+                          <td className="px-6 py-4">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              bet.status === 'won' ? 'bg-green-500/20 text-green-500' :
+                              bet.status === 'lost' ? 'bg-red-500/20 text-red-500' :
+                              'bg-yellow-500/20 text-yellow-500'
+                            }`}>
+                              {bet.status}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4 text-right">
+                            {bet.status === 'pending' && hasPermission('settle_bets') && (
+                              <div className="flex items-center justify-end gap-2">
+                                <button onClick={() => handleSettleBet(bet.id, 'won')} className="p-2 bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-white rounded-lg transition-all" title="ชนะ">
+                                  <CheckCircle size={16} />
+                                </button>
+                                <button onClick={() => handleSettleBet(bet.id, 'lost')} className="p-2 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded-lg transition-all" title="แพ้">
+                                  <XCircle size={16} />
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'promotions' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center">
+                <h3 className="font-bold text-white text-xl">จัดการโปรโมชั่น</h3>
+                <button 
+                  onClick={() => setShowPromoModal(true)}
+                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-red-600/20"
+                >
+                  <Plus size={18} />
+                  เพิ่มโปรโมชั่น
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {promotions.map(promo => (
+                  <div key={promo.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden group hover:border-red-500/50 transition-all">
+                    <div className="h-32 bg-slate-800 relative overflow-hidden">
+                      <div className="absolute inset-0 bg-gradient-to-br from-red-600/20 to-transparent" />
+                      <div className="absolute bottom-4 left-4">
+                        <h4 className="font-bold text-white text-lg">{promo.title}</h4>
+                        <div className="text-xs text-red-500 font-bold uppercase tracking-widest">Bonus {promo.bonus_percent}%</div>
+                      </div>
+                      <div className="absolute top-4 right-4">
+                        <span className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${promo.status === 'active' ? 'bg-green-500 text-white' : 'bg-slate-700 text-slate-400'}`}>
+                          {promo.status}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="p-6 space-y-4">
+                      <p className="text-sm text-slate-400 line-clamp-2">{promo.description}</p>
+                      <div className="grid grid-cols-2 gap-4 text-xs">
+                        <div className="bg-slate-800/50 p-2 rounded-lg border border-slate-800">
+                          <div className="text-slate-500 mb-1">โบนัสสูงสุด</div>
+                          <div className="text-white font-bold">{promo.max_bonus.toLocaleString()} ฿</div>
+                        </div>
+                        <div className="bg-slate-800/50 p-2 rounded-lg border border-slate-800">
+                          <div className="text-slate-500 mb-1">เทิร์นโอเวอร์</div>
+                          <div className="text-white font-bold">{promo.turnover_req} เท่า</div>
+                        </div>
+                      </div>
+                      <div className="flex gap-2 pt-2">
+                        <button className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold transition-all">แก้ไข</button>
+                        <button className="py-2 px-3 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded-lg transition-all">
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'settings' && (
+            <div className="max-w-4xl space-y-6">
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+                <div className="p-6 border-b border-slate-800 bg-slate-800/30">
+                  <h3 className="font-bold text-white flex items-center gap-2">
+                    <Settings size={18} className="text-red-500" />
+                    ตั้งค่าระบบทั่วไป
+                  </h3>
+                </div>
+                <div className="p-6 space-y-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-500 uppercase">ชื่อเว็บไซต์</label>
+                      <input 
+                        type="text" 
+                        defaultValue={systemSettings.site_name}
+                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-500 uppercase">ฝากขั้นต่ำ (฿)</label>
+                      <input 
+                        type="number" 
+                        defaultValue={systemSettings.min_deposit}
+                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-500 uppercase">ถอนสูงสุดต่อครั้ง (฿)</label>
+                      <input 
+                        type="number" 
+                        defaultValue={systemSettings.max_withdrawal}
+                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-500 uppercase">โหมดปิดปรับปรุง</label>
+                      <div className="flex items-center gap-4 h-[50px]">
+                        <button className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${systemSettings.maintenance_mode === 'true' ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-500'}`}>เปิดใช้งาน</button>
+                        <button className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${systemSettings.maintenance_mode === 'false' ? 'bg-green-600 text-white' : 'bg-slate-800 text-slate-500'}`}>ปิดใช้งาน</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="pt-4 border-t border-slate-800 flex justify-end">
+                    <button className="px-8 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20">
+                      บันทึกการตั้งค่า
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'matches' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center">
+                <h3 className="font-bold text-white text-xl">จัดการคู่แข่งขัน</h3>
+                <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2">
+                  <RefreshCw size={18} />
+                  รีเฟรชข้อมูล
+                </button>
+              </div>
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
+                <div className="w-16 h-16 bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-4 border border-slate-700">
+                  <Activity size={32} className="text-slate-500" />
+                </div>
+                <h4 className="text-white font-bold mb-2">ระบบจัดการคู่แข่งขัน</h4>
+                <p className="text-slate-500 text-sm max-w-md mx-auto">ดึงข้อมูลอัตโนมัติจาก API และแสดงผลแบบ Real-time คุณสามารถตรวจสอบสถานะและผลการแข่งขันได้ที่นี่</p>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'reports' && (
+            <div className="space-y-6">
+              <h3 className="font-bold text-white text-xl">รายงานสรุปผล</h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {[
+                  { title: 'รายงานการเงิน', icon: Wallet, color: 'text-blue-500' },
+                  { title: 'รายงานการเดิมพัน', icon: Ticket, color: 'text-red-500' },
+                  { title: 'รายงานสมาชิก', icon: Users, color: 'text-green-500' },
+                ].map((report, idx) => (
+                  <button key={idx} className="bg-slate-900 border border-slate-800 p-6 rounded-2xl hover:border-red-500/50 transition-all text-left group">
+                    <div className={`w-12 h-12 bg-slate-800 rounded-xl flex items-center justify-center mb-4 border border-slate-700 group-hover:border-red-500/30`}>
+                      <report.icon size={24} className={report.color} />
+                    </div>
+                    <div className="font-bold text-white mb-1">{report.title}</div>
+                    <div className="text-xs text-slate-500">เรียกดูข้อมูลสรุปและส่งออกไฟล์ Excel/PDF</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'admins' && (
+            <div className="space-y-6">
+              <div className="flex justify-between items-center">
+                <h3 className="font-bold text-white text-xl">จัดการผู้ดูแลระบบ</h3>
+                <button className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2">
+                  <Plus size={18} />
+                  เพิ่ม Admin
+                </button>
+              </div>
+              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
                 <table className="w-full text-left text-sm text-slate-300">
                   <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
                     <tr>
-                      <th className="px-6 py-4">ID</th>
-                      <th className="px-6 py-4">เบอร์โทรศัพท์</th>
-                      <th className="px-6 py-4">รหัสผ่าน</th>
-                      <th className="px-6 py-4">เครดิต</th>
+                      <th className="px-6 py-4">Admin</th>
+                      <th className="px-6 py-4">บทบาท</th>
+                      <th className="px-6 py-4">การเข้าถึง</th>
                       <th className="px-6 py-4">สถานะ</th>
-                      <th className="px-6 py-4">วันที่สมัคร</th>
+                      <th className="px-6 py-4 text-right">จัดการ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800">
-                    {users.map((user) => (
-                      <tr 
-                        key={user.id} 
-                        className="hover:bg-slate-800/30 transition-colors cursor-pointer"
-                        onClick={() => fetchUserDetails(user.id)}
-                      >
-                        <td className="px-6 py-4 font-mono text-xs text-slate-500">#{user.id}</td>
-                        <td className="px-6 py-4">
-                          <div className="font-bold text-white">{user.phone}</div>
-                          <div className="text-[10px] text-slate-500">Line: {user.line_id || '-'}</div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex flex-col gap-2" onClick={e => e.stopPropagation()}>
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono bg-slate-800 px-2 py-1 rounded text-slate-300 min-w-[80px] text-center text-xs">
-                                {visiblePasswords[user.id] ? (user.password_plain || '******') : '******'}
-                              </span>
-                              <button 
-                                onClick={() => togglePasswordVisibility(user.id)}
-                                className="text-slate-500 hover:text-white transition-colors p-1"
-                              >
-                                {visiblePasswords[user.id] ? <EyeOff size={14} /> : <Eye size={14} />}
-                              </button>
-                            </div>
-                            {hasPermission('manage_users') && (
-                              <button 
-                                onClick={() => setResettingUser(user)}
-                                className="text-[10px] text-red-500 font-bold hover:underline text-left"
-                              >
-                                รีเซ็ทรหัสผ่าน
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="font-bold text-green-500">{user.credit.toLocaleString()} ฿</div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3" onClick={e => e.stopPropagation()}>
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${user.status === 'banned' ? 'bg-red-500 text-white' : (user.role === 'super_admin' || user.role === 'admin' || user.role === 'manager' || user.role === 'staff') ? 'bg-blue-500/20 text-blue-500 border border-blue-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'}`}>
-                              {user.status === 'banned' ? 'BANNED' : user.role}
-                            </span>
-                            {user.role !== 'admin' && user.role !== 'super_admin' && hasPermission('manage_users') && (
-                              <button 
-                                onClick={() => handleToggleBan(user)}
-                                className={`p-1.5 rounded-lg transition-colors ${user.status === 'banned' ? 'bg-green-500/10 text-green-500 hover:bg-green-500/20' : 'bg-red-500/10 text-red-500 hover:bg-red-500/20'}`}
-                                title={user.status === 'banned' ? 'ปลดแบน' : 'แบนผู้ใช้'}
-                              >
-                                {user.status === 'banned' ? <Check size={14} /> : <Trash2 size={14} />}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 text-xs text-slate-500">
-                          {new Date(user.created_at).toLocaleString('th-TH')}
-                        </td>
-                      </tr>
-                    ))}
+                    <tr className="hover:bg-slate-800/30 transition-colors">
+                      <td className="px-6 py-4 font-bold text-white">{currentUser.phone}</td>
+                      <td className="px-6 py-4">
+                        <span className="px-2 py-0.5 bg-red-500 text-white rounded text-[10px] font-bold uppercase">Super Admin</span>
+                      </td>
+                      <td className="px-6 py-4 text-xs text-slate-500">Full Access</td>
+                      <td className="px-6 py-4">
+                        <span className="flex items-center gap-1.5 text-green-500 text-[10px] font-bold uppercase">
+                          <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
+                          Online
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        <button className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 transition-all">
+                          <Settings size={16} />
+                        </button>
+                      </td>
+                    </tr>
                   </tbody>
                 </table>
               </div>
             </div>
           )}
 
-          {activeTab === 'transactions' && (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-              <div className="p-4 border-b border-slate-800 bg-slate-800/30">
-                <h3 className="font-bold text-white">ประวัติธุรกรรมล่าสุด</h3>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm text-slate-300">
-                  <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
-                    <tr>
-                      <th className="px-6 py-4">ID</th>
-                      <th className="px-6 py-4">ผู้ใช้งาน</th>
-                      <th className="px-6 py-4">ประเภท</th>
-                      <th className="px-6 py-4">จำนวนเงิน</th>
-                      <th className="px-6 py-4">สถานะ</th>
-                      <th className="px-6 py-4">เวลา</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {transactions.map((tx) => (
-                      <tr key={tx.id} className="hover:bg-slate-800/30 transition-colors">
-                        <td className="px-6 py-4 font-mono text-xs text-slate-500">#{tx.id}</td>
-                        <td className="px-6 py-4 font-bold text-white">{tx.phone}</td>
-                        <td className="px-6 py-4">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${tx.type === 'deposit' ? 'text-green-500 bg-green-500/10' : 'text-red-500 bg-red-500/10'}`}>
-                            {tx.type === 'deposit' ? 'ฝากเงิน' : 'ถอนเงิน'}
-                          </span>
-                        </td>
-                        <td className={`px-6 py-4 font-bold ${tx.type === 'deposit' ? 'text-green-500' : 'text-red-500'}`}>
-                          {tx.type === 'deposit' ? '+' : '-'}{tx.amount.toLocaleString()} ฿
-                        </td>
-                        <td className="px-6 py-4">
-                          <span className="px-2 py-0.5 bg-slate-800 text-slate-400 rounded text-[10px] font-bold uppercase">
-                            {tx.status}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-xs text-slate-500">
-                          {new Date(tx.created_at).toLocaleString('th-TH')}
-                        </td>
-                      </tr>
-                    ))}
-                    {transactions.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="px-6 py-12 text-center text-slate-500">ไม่พบข้อมูลธุรกรรม</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
           {activeTab === 'audit' && (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
               <div className="p-4 border-b border-slate-800 bg-slate-800/30">
@@ -2263,6 +2786,50 @@ function AdminPanel({ onBack, currentUser }: { onBack: () => void, currentUser: 
                   </button>
                 </div>
               </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Promo Modal */}
+      <AnimatePresence>
+        {showPromoModal && (
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[120] flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden"
+            >
+              <div className="p-6 border-b border-slate-800 flex items-center justify-between">
+                <h3 className="font-bold text-white">เพิ่มโปรโมชั่นใหม่</h3>
+                <button onClick={() => setShowPromoModal(false)} className="p-2 hover:bg-slate-800 rounded-full transition-colors">
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="p-6 space-y-4">
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-500 uppercase">ชื่อโปรโมชั่น</label>
+                  <input type="text" className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white outline-none focus:ring-2 focus:ring-red-500" placeholder="เช่น โปรสมาชิกใหม่ 100%" />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-500 uppercase">รายละเอียด</label>
+                  <textarea className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white outline-none focus:ring-2 focus:ring-red-500 h-24" placeholder="รายละเอียดโปรโมชั่น..." />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-500 uppercase">โบนัส (%)</label>
+                    <input type="number" className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white outline-none focus:ring-2 focus:ring-red-500" />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold text-slate-500 uppercase">เทิร์นโอเวอร์ (เท่า)</label>
+                    <input type="number" className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white outline-none focus:ring-2 focus:ring-red-500" />
+                  </div>
+                </div>
+                <button className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20 mt-4">
+                  สร้างโปรโมชั่น
+                </button>
+              </div>
             </motion.div>
           </div>
         )}
