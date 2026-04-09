@@ -93,3 +93,10 @@ export async function getSportmonksFixture(fixtureId: number, includes: string =
   if (!res.ok) return null;
   return await res.json();
 }
+
+export async function getSportmonksInPlayLivescores(include: string = '') {
+  const url = `/api/sportmonks/livescores/inplay${include ? `?include=${include}` : ''}`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  return await res.json();
+}
