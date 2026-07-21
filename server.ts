@@ -314,24 +314,27 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
               const finalTime = isPostponed ? stateText : time;
 
               // Helper to calculate odds with a strict house advantage (Margin)
-              const calculateOddsWithAdvantage = () => {
-                const probA = 0.40 + (Math.random() * 0.20); 
+              const calculateOddsWithAdvantage = (isFavA = false) => {
+                let probA = 0.50 + (Math.random() * 0.04); // Random between 0.50 and 0.54
+                if (!isFavA) {
+                  probA = 0.50 - (Math.random() * 0.04); // Random between 0.46 and 0.50
+                }
                 const probB = 1 - probA;
-                const houseEdge = 0.045; 
+                const houseEdge = 0.035; 
                 const probAWithMargin = probA + houseEdge;
                 const probBWithMargin = probB + houseEdge;
                 const decimalA = 1 / probAWithMargin;
                 const decimalB = 1 / probBWithMargin;
-                const toMalay = (decimal: number) => {
+                const toMalay = (decimal) => {
                   let malay = decimal < 2.0 ? (decimal - 1) : (-1 / (decimal - 1));
                   if (malay > 0.99) malay = 0.99;
                   if (malay < -0.99) malay = -0.99;
                   return parseFloat(malay.toFixed(2));
                 };
-                const isHomeA = Math.random() > 0.5;
+                
                 return {
-                  home: isHomeA ? toMalay(decimalA) : toMalay(decimalB),
-                  away: isHomeA ? toMalay(decimalB) : toMalay(decimalA)
+                  home: toMalay(decimalA),
+                  away: toMalay(decimalB)
                 };
               };
 
@@ -360,8 +363,8 @@ async function fetchGoal7Matches(url: string, dateLabel: string) {
               };
 
               hdps.forEach((hdpVal, index) => {
-                const hdpOdds = calculateOddsWithAdvantage();
-                const ouOdds = calculateOddsWithAdvantage();
+                const hdpOdds = calculateOddsWithAdvantage(isHomeFavorite);
+                const ouOdds = calculateOddsWithAdvantage(false);
                 const ouVal = getOU(hdpVal);
                 const matchId = `${home}-${away}-${dateLabel}`.replace(/\s+/g, '-').toLowerCase();
 

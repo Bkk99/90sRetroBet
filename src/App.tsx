@@ -969,8 +969,20 @@ export default function App() {
     return malayOdds > 0 ? 1 + malayOdds : 1 + (1 / Math.abs(malayOdds));
   };
 
-  const totalOdds = bets.reduce((acc, bet) => acc * calculateEuroOdds(bet.odds), 1).toFixed(2);
-  const potentialWin = (parseFloat(stake || "0") * parseFloat(totalOdds)).toFixed(2);
+  const isParlay = bets.length > 1;
+  const totalOdds = isParlay ? bets.reduce((acc, bet) => acc * calculateEuroOdds(bet.odds), 1).toFixed(2) : (bets.length === 1 ? calculateEuroOdds(bets[0].odds).toFixed(2) : "0.00");
+  const getPotentialWin = () => {
+    const s = parseFloat(stake || "0");
+    if (isNaN(s) || s <= 0) return "0.00";
+    if (!isParlay && bets.length === 1) {
+      const odd = bets[0].odds;
+      if (odd > 0) return (s * (1 + odd)).toFixed(2);
+      return (s + (s * Math.abs(odd))).toFixed(2); // Wait, if odd < 0, payout is Stake + Risk? 
+      // No! Payout = Target Profit (Stake) + Risk (Stake * abs(odd)).
+    }
+    return (s * parseFloat(totalOdds)).toFixed(2);
+  };
+  const potentialWin = getPotentialWin();
 
   const handleSelectMatch = async (league: string, id: string) => {
     const match = await getSoccerMatchDetail(league, id);
@@ -1357,8 +1369,8 @@ export default function App() {
                               >
                                 <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">เจ้าบ้าน</span>
                                 <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                  <span className="text-[10px] font-bold text-yellow-500/80">{match.hdp}</span>
-                                  <OddsDisplay value={match.homeOdds} />
+                                  {(match.isHomeFavorite || match.hdp === 'เสมอ') && <span className="text-[10px] font-bold text-yellow-500/80">{match.hdp}</span>}
+  <OddsDisplay value={match.homeOdds} />
                                 </div>
                                 <AnimatePresence>
                                   {isSelected(match.id, 'home') && <RedMarker />}
@@ -1374,8 +1386,8 @@ export default function App() {
                               >
                                 <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">ทีมเยือน</span>
                                 <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                  <span className="text-[10px] font-bold text-yellow-500/80">{match.hdp}</span>
-                                  <OddsDisplay value={match.awayOdds} />
+                                  {match.isAwayFavorite && <span className="text-[10px] font-bold text-yellow-500/80">{match.hdp}</span>}
+  <OddsDisplay value={match.awayOdds} />
                                 </div>
                                 <AnimatePresence>
                                   {isSelected(match.id, 'away') && <RedMarker />}
@@ -3852,7 +3864,9 @@ function BetSlip({
                                 <span className="mx-1 text-slate-400">vs</span>
                                 <span className={bet.match.isAwayFavorite ? 'text-red-600' : 'text-blue-600'}>{bet.match.away}</span>
                               </span>
-                              <span className={`font-bold ${bet.odds < 0 ? 'text-red-600' : ''}`}>{bet.odds.toFixed(2)}</span>
+                              <span className={`font-bold ${!isParlay && bet.odds < 0 ? 'text-red-600' : 'text-green-600'}`}>
+    {isParlay ? calculateEuroOdds(bet.odds).toFixed(2) : bet.odds.toFixed(2)}
+  </span>
                             </div>
                           ) : (
                             <div className="pl-5">
@@ -3872,7 +3886,9 @@ function BetSlip({
                                   </div>
                                   <div className="text-xs text-slate-500">{bet.market}</div>
                                 </div>
-                                <div className={`font-bold text-lg ${bet.odds < 0 ? 'text-red-600' : ''}`}>{bet.odds.toFixed(2)}</div>
+                                <div className={`font-bold text-lg ${!isParlay && bet.odds < 0 ? 'text-red-600' : 'text-green-600'}`}>
+    {isParlay ? calculateEuroOdds(bet.odds).toFixed(2) : bet.odds.toFixed(2)}
+  </div>
                               </div>
                             </div>
                           )}
@@ -3930,7 +3946,9 @@ function BetSlip({
                         </div>
                         <div className="text-xs text-slate-500">{bet.market}</div>
                       </div>
-                      <div className={`font-bold text-lg ${bet.odds < 0 ? 'text-red-600' : ''}`}>{bet.odds.toFixed(2)}</div>
+                      <div className={`font-bold text-lg ${!isParlay && bet.odds < 0 ? 'text-red-600' : 'text-green-600'}`}>
+    {isParlay ? calculateEuroOdds(bet.odds).toFixed(2) : bet.odds.toFixed(2)}
+  </div>
                     </div>
                   </div>
                 ))}
