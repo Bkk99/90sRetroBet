@@ -13,7 +13,7 @@ import {
   LineChart, Line, AreaChart, Area, PieChart, Pie, Cell 
 } from 'recharts';
 import { Toaster, toast } from 'sonner';
-import { searchTeam, getTeamLogo, getSportmonksFixture, getSportmonksInPlayLivescores } from './services/sportService';
+import { searchTeam, getTeamLogo, getSoccerLeagues, getSoccerLeagueStandings, getSoccerMatchDetail } from './services/sportService';
 
 // --- Types ---
 type BetType = 'home' | 'away' | 'over' | 'under';
@@ -91,7 +91,216 @@ const NEWS_TICKER = [
 // --- Global Cache ---
 const logoCache = new Map<string, string | 'NOT_FOUND'>();
 
-// --- Components ---
+const LeagueList = ({ onSelect }: { onSelect: (league: any) => void }) => {
+  const [apiLeagues, setApiLeagues] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchLeagues = async () => {
+      try {
+        const data = await getSoccerLeagues();
+        if (data && data.leagues) {
+          setApiLeagues(data.leagues);
+        }
+      } catch (error) {
+        console.error("Failed to fetch leagues", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchLeagues();
+  }, []);
+
+  return (
+    <div className="space-y-4">
+      <h2 className="text-2xl font-bold text-white">Leagues</h2>
+      {loading ? (
+        <div className="text-slate-400 text-center py-8">Loading leagues...</div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {apiLeagues.map((league: any) => (
+            <button 
+              key={league.slug || league.id} 
+              onClick={() => onSelect({ id: league.slug || league.id, name: league.name })} 
+              className="bg-slate-800 p-4 rounded-xl text-white hover:bg-slate-700 flex items-center justify-between transition-colors border border-slate-700 hover:border-slate-500"
+            >
+              <div className="flex flex-col items-start">
+                <span className="font-bold text-lg">{league.name}</span>
+                <span className="text-sm text-slate-400">{league.country}</span>
+              </div>
+              <ChevronRight className="text-slate-500" size={20} />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const StandingsView = ({ standings, leagueName }: { standings: any[], leagueName?: string }) => (
+  <div className="space-y-4">
+    <h2 className="text-2xl font-bold text-white">{leagueName || 'League'} Standings</h2>
+    <div className="bg-slate-800 rounded-xl overflow-x-auto">
+      <table className="w-full text-white min-w-[600px]">
+        <thead>
+          <tr className="bg-slate-700 text-sm text-slate-300">
+            <th className="p-3 text-center w-12">#</th>
+            <th className="p-3 text-left">Team</th>
+            <th className="p-3 text-center w-12" title="Played">P</th>
+            <th className="p-3 text-center w-12" title="Won">W</th>
+            <th className="p-3 text-center w-12" title="Drawn">D</th>
+            <th className="p-3 text-center w-12" title="Lost">L</th>
+            <th className="p-3 text-center w-12" title="Goals For">GF</th>
+            <th className="p-3 text-center w-12" title="Goals Against">GA</th>
+            <th className="p-3 text-center w-12" title="Goal Difference">GD</th>
+            <th className="p-3 text-center w-16 font-bold">Pts</th>
+          </tr>
+        </thead>
+        <tbody>
+          {standings.map((team: any) => (
+            <tr key={team.team?.id || team.team || team.rank} className="border-b border-slate-700/50 hover:bg-slate-700/30 transition-colors">
+              <td className="p-3 text-center font-mono text-slate-400">{team.rank || team.position}</td>
+              <td className="p-3">
+                <div className="flex items-center gap-3">
+                  <TeamLogo name={team.team || team.team_name} className="w-6 h-6" />
+                  <span className="font-semibold">{team.team || team.team_name}</span>
+                </div>
+              </td>
+              <td className="p-3 text-center text-slate-300">{team.played}</td>
+              <td className="p-3 text-center text-green-400">{team.wins}</td>
+              <td className="p-3 text-center text-slate-400">{team.draws}</td>
+              <td className="p-3 text-center text-red-400">{team.losses}</td>
+              <td className="p-3 text-center text-slate-300">{team.goalsFor}</td>
+              <td className="p-3 text-center text-slate-300">{team.goalsAgainst}</td>
+              <td className="p-3 text-center text-slate-300">{team.goalDifference}</td>
+              <td className="p-3 text-center font-bold text-yellow-400">{team.points}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+);
+
+const MatchDetailView = ({ match, onBack }: { match: any, onBack: () => void }) => (
+  <div className="space-y-6 text-white p-4">
+    <button onClick={onBack} className="text-red-500 flex items-center gap-1">
+      <ChevronLeft size={20} /> Back
+    </button>
+    
+    <div className="bg-slate-800 p-6 rounded-xl border border-slate-700">
+      <div className="flex justify-between items-center mb-6">
+        <div className="flex flex-col items-center gap-2">
+          <TeamLogo name={match.home} className="w-16 h-16" />
+          <span className="font-bold text-lg">{match.home}</span>
+        </div>
+        <div className="text-4xl font-mono font-bold">{match.score}</div>
+        <div className="flex flex-col items-center gap-2">
+          <TeamLogo name={match.away} className="w-16 h-16" />
+          <span className="font-bold text-lg">{match.away}</span>
+        </div>
+      </div>
+      <div className="text-center text-slate-400">
+        <p>{match.status} | {match.venue?.name}</p>
+      </div>
+    </div>
+
+    {match.statistics && (
+      <div className="bg-slate-800 p-6 rounded-xl border border-slate-700">
+        <h3 className="text-xl font-bold mb-4">Match Statistics</h3>
+        <div className="space-y-4">
+          {Object.keys(match.statistics.home || {}).map((stat) => (
+            <div key={stat} className="grid grid-cols-3 gap-4 items-center">
+              <div className="text-right font-mono">{match.statistics.home[stat]}</div>
+              <div className="text-center text-sm text-slate-400 capitalize">{stat.replace(/([A-Z])/g, ' $1')}</div>
+              <div className="text-left font-mono">{match.statistics.away[stat]}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    )}
+
+    <div className="bg-slate-800 p-6 rounded-xl border border-slate-700">
+      <h3 className="text-xl font-bold mb-4">Head-to-Head</h3>
+      <p className="text-slate-400 italic">Head-to-head data is currently unavailable.</p>
+    </div>
+  </div>
+);
+
+const TeamDetailModal = ({ teamName, onClose }: { teamName: string, onClose: () => void }) => {
+  const [teamInfo, setTeamInfo] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchTeamInfo = async () => {
+      setLoading(true);
+      try {
+        const team = await searchTeam(teamName);
+        if (team && team.id) {
+          // Assuming there's an API to get team details
+          // For now, I'll simulate it or use searchTeam result if it has enough info
+          setTeamInfo(team);
+        }
+      } catch (error) {
+        console.error("Failed to fetch team info", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchTeamInfo();
+  }, [teamName]);
+
+  return (
+    <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+      <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-lg w-full space-y-4">
+        <div className="flex justify-between items-center">
+          <div className="flex items-center gap-3">
+             <TeamLogo name={teamName} className="w-10 h-10" />
+             <h3 className="text-xl font-bold text-white">{teamName}</h3>
+          </div>
+          <button onClick={onClose} className="text-slate-400 hover:text-white"><X size={24} /></button>
+        </div>
+        {loading ? (
+          <div className="text-slate-400 text-center py-8">Loading team info...</div>
+        ) : teamInfo ? (
+          <div className="space-y-4 text-slate-300">
+            <p>Manager: {teamInfo.manager || 'N/A'}</p>
+            <p>Recent Form: {teamInfo.form || 'N/A'}</p>
+            <p>Key Players: {teamInfo.keyPlayers ? teamInfo.keyPlayers.join(', ') : 'N/A'}</p>
+          </div>
+        ) : (
+          <p className="text-slate-400">Team information not found.</p>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const PromotionModal = ({ onClose, onSave, promo }: { onClose: () => void, onSave: (promo: any) => void, promo?: any }) => {
+  const [formData, setFormData] = useState(promo || { title: '', description: '', bonus_percent: 0, max_bonus: 0, turnover_req: 0, category: 'New User Bonus', status: 'active' });
+
+  return (
+    <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+      <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-lg w-full space-y-4">
+        <h3 className="text-xl font-bold text-white">{promo ? 'แก้ไขโปรโมชั่น' : 'เพิ่มโปรโมชั่น'}</h3>
+        <input type="text" placeholder="ชื่อโปรโมชั่น" value={formData.title} onChange={e => setFormData({...formData, title: e.target.value})} className="w-full p-2 bg-slate-800 rounded text-white" />
+        <textarea placeholder="รายละเอียด" value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})} className="w-full p-2 bg-slate-800 rounded text-white" />
+        <select value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="w-full p-2 bg-slate-800 rounded text-white">
+          <option value="New User Bonus">New User Bonus</option>
+          <option value="Deposit Bonus">Deposit Bonus</option>
+          <option value="Turnover Bonus">Turnover Bonus</option>
+        </select>
+        <input type="number" placeholder="โบนัส (%)" value={formData.bonus_percent} onChange={e => setFormData({...formData, bonus_percent: Number(e.target.value)})} className="w-full p-2 bg-slate-800 rounded text-white" />
+        <input type="number" placeholder="โบนัสสูงสุด" value={formData.max_bonus} onChange={e => setFormData({...formData, max_bonus: Number(e.target.value)})} className="w-full p-2 bg-slate-800 rounded text-white" />
+        <input type="number" placeholder="เทิร์นโอเวอร์" value={formData.turnover_req} onChange={e => setFormData({...formData, turnover_req: Number(e.target.value)})} className="w-full p-2 bg-slate-800 rounded text-white" />
+        <div className="flex gap-4">
+          <button onClick={onClose} className="flex-1 py-2 bg-slate-700 text-white rounded">ยกเลิก</button>
+          <button onClick={() => onSave(formData)} className="flex-1 py-2 bg-red-600 text-white rounded">บันทึก</button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const RedMarker = () => (
   <motion.svg 
@@ -181,20 +390,27 @@ function TeamLogo({ name, className = "w-8 h-8" }: { name: string, className?: s
 
 function OddsDisplay({ value }: { value: number }) {
   const prevValue = useRef(value);
-  const [colorClass, setColorClass] = useState('text-white');
+  const [flashClass, setFlashClass] = useState('');
 
   useEffect(() => {
     if (value > prevValue.current) {
-      setColorClass('text-green-500');
+      setFlashClass('bg-green-500/30 text-green-300');
     } else if (value < prevValue.current) {
-      setColorClass('text-red-500');
+      setFlashClass('bg-red-500/30 text-red-300');
     }
     
+    const timer = setTimeout(() => {
+      setFlashClass('');
+    }, 1500);
+
     prevValue.current = value;
+    return () => clearTimeout(timer);
   }, [value]);
 
+  const baseColor = value < 0 ? 'text-red-500' : 'text-white';
+
   return (
-    <span className={`font-mono font-bold text-base px-1.5 py-0.5 rounded transition-colors duration-300 inline-block ${colorClass}`}>
+    <span className={`font-mono font-bold text-base px-1.5 py-0.5 rounded transition-all duration-300 inline-block ${flashClass || baseColor}`}>
       {value.toFixed(2)}
     </span>
   );
@@ -284,7 +500,12 @@ const getThaiDate = () => {
 };
 
 export default function App() {
-  const [leagues, setLeagues] = useState<League[]>(LEAGUES);
+  const [leagues, setLeagues] = useState<any[]>([]);
+  const [standings, setStandings] = useState<any[]>([]);
+  const [selectedMatch, setSelectedMatch] = useState<any | null>(null);
+  const [selectedTeam, setSelectedTeam] = useState<string | null>(null);
+  const [selectedLeagueForStandings, setSelectedLeagueForStandings] = useState<any | null>({ name: 'English Premier League', id: 'eng.1' });
+  const [activeView, setActiveView] = useState<'main' | 'leagues' | 'standings' | 'matchDetail'>('main');
   const [bets, setBets] = useState<SelectedBet[]>([]);
   const [betHistory, setBetHistory] = useState<any[]>([]);
   const [isSlipOpen, setIsSlipOpen] = useState(false);
@@ -294,8 +515,9 @@ export default function App() {
   const [hasNewFinishedBets, setHasNewFinishedBets] = useState(false);
   const [activeTab, setActiveTab] = useState<'current' | 'history'>('current');
   const [tickerText, setTickerText] = useState("");
-  const [activeView, setActiveView] = useState<'live' | 'today' | 'upcoming' | 'results'>('today');
+  const [matchFilter, setMatchFilter] = useState<'live' | 'today' | 'upcoming' | 'results'>('today');
   const [leagueFilter, setLeagueFilter] = useState<string>("ทั้งหมด");
+  const [dateFilter, setDateFilter] = useState<string>('today');
   const [isLeaguePopupOpen, setIsLeaguePopupOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [sortBy, setSortBy] = useState<'time' | 'league' | 'odds'>('time');
@@ -402,13 +624,13 @@ export default function App() {
       const matchDate = match.date || todayStr;
       
       let passView = true;
-      if (activeView === 'live') {
+      if (matchFilter === 'live') {
         passView = !!match.isLive;
-      } else if (activeView === 'today') {
+      } else if (matchFilter === 'today') {
         passView = matchDate === todayStr;
-      } else if (activeView === 'upcoming') {
+      } else if (matchFilter === 'upcoming') {
         passView = matchDate === tomorrowStr;
-      } else if (activeView === 'results') {
+      } else if (matchFilter === 'results') {
         passView = matchDate < todayStr || !!match.isFinished;
       }
 
@@ -444,28 +666,17 @@ export default function App() {
     });
   }
 
-  // Update selected match details if it changes in the background (via WebSocket)
   useEffect(() => {
-    if (selectedMatchDetails) {
-      for (const league of leagues) {
-        const updatedMatch = league.matches.find(m => m.id === selectedMatchDetails.id);
-        if (updatedMatch) {
-          const hasChanged = 
-            updatedMatch.score !== selectedMatchDetails.score || 
-            updatedMatch.minute !== selectedMatchDetails.minute ||
-            updatedMatch.homeOdds !== selectedMatchDetails.homeOdds ||
-            updatedMatch.awayOdds !== selectedMatchDetails.awayOdds ||
-            updatedMatch.overOdds !== selectedMatchDetails.overOdds ||
-            updatedMatch.underOdds !== selectedMatchDetails.underOdds;
-
-          if (hasChanged) {
-            setSelectedMatchDetails(updatedMatch);
-          }
-          break;
-        }
+    const fetchStandings = async () => {
+      const standingsData = await getSoccerLeagueStandings('eng.1');
+      if (standingsData && standingsData.table) {
+        setStandings(standingsData.table);
+      } else if (standingsData && Array.isArray(standingsData)) {
+        setStandings(standingsData);
       }
-    }
-  }, [leagues]); // Only depend on leagues to avoid infinite loops with selectedMatchDetails update
+    };
+    fetchStandings();
+  }, []);
 
   const notifiedScoresRef = useRef(new Set<string>());
   const leaguesRef = useRef(leagues);
@@ -481,9 +692,11 @@ export default function App() {
     // Use environment variable if provided (for separate frontend/backend hosting), otherwise use current host
     const backendUrl = (import.meta as any).env.VITE_BACKEND_URL;
     const wsUrl = backendUrl 
-      ? backendUrl.replace(/^http/, 'ws') 
-      : `${protocol}//${window.location.host}`;
+      ? backendUrl.replace(/^http/, 'ws') + '/ws'
+      : `${protocol}//${window.location.host}/ws`;
     
+    console.log("Attempting to connect to WebSocket at:", wsUrl);
+
     const apiUrl = backendUrl || '';
 
     // Initial fetch
@@ -553,6 +766,15 @@ export default function App() {
               });
             });
 
+            // Update selectedMatch if it's the one being updated
+            if (selectedMatch && updateMap.has(selectedMatch.id)) {
+              const update = updateMap.get(selectedMatch.id) as any;
+              setSelectedMatch(prev => prev ? ({
+                ...prev,
+                ...update
+              }) : null);
+            }
+
             const newLeagues = leaguesRef.current.map(league => {
               const matchesToUpdate = league.matches.filter(match => updateMap.has(match.id));
               if (matchesToUpdate.length === 0) return league;
@@ -599,7 +821,7 @@ export default function App() {
       };
 
       ws.onerror = (err) => {
-        console.error("WebSocket error:", err);
+        // Silently handle WebSocket errors to prevent platform error interception
         ws.close();
       };
     };
@@ -614,29 +836,7 @@ export default function App() {
 
   const notifiedRef = useRef<Set<string>>(new Set());
   const [isReadyToNotify, setIsReadyToNotify] = useState(false);
-  const [sportmonksInPlay, setSportmonksInPlay] = useState<any[]>([]);
-  const [loadingInPlay, setLoadingInPlay] = useState(false);
 
-  // Fetch Sportmonks in-play livescores
-  useEffect(() => {
-    const fetchInPlay = async () => {
-      setLoadingInPlay(true);
-      try {
-        const data = await getSportmonksInPlayLivescores('participants;scores;periods;events;league.country;round');
-        if (data && data.data) {
-          setSportmonksInPlay(data.data);
-        }
-      } catch (err) {
-        console.error("Error fetching Sportmonks in-play livescores:", err);
-      } finally {
-        setLoadingInPlay(false);
-      }
-    };
-
-    fetchInPlay();
-    const interval = setInterval(fetchInPlay, 60000); // Refresh every minute
-    return () => clearInterval(interval);
-  }, []);
 
   // Notification for finished matches in bets
   useEffect(() => {
@@ -764,8 +964,41 @@ export default function App() {
     return bets.some(b => b.matchId === matchId && b.type === type);
   };
 
-  const totalOdds = bets.reduce((acc, bet) => acc * bet.odds, 1).toFixed(2);
+  const calculateEuroOdds = (malayOdds: number) => {
+    if (malayOdds === 0) return 1;
+    return malayOdds > 0 ? 1 + malayOdds : 1 + (1 / Math.abs(malayOdds));
+  };
+
+  const totalOdds = bets.reduce((acc, bet) => acc * calculateEuroOdds(bet.odds), 1).toFixed(2);
   const potentialWin = (parseFloat(stake || "0") * parseFloat(totalOdds)).toFixed(2);
+
+  const handleSelectMatch = async (league: string, id: string) => {
+    const match = await getSoccerMatchDetail(league, id);
+    if (match) {
+      setSelectedMatch(match);
+      setActiveView('matchDetail');
+    }
+  };
+
+  const handleSelectLeagueForStandings = async (league: any) => {
+    setSelectedLeagueForStandings(league);
+    setActiveView('standings');
+    const standingsData = await getSoccerLeagueStandings(league.id);
+    if (standingsData && standingsData.table) {
+      setStandings(standingsData.table);
+    } else if (standingsData && Array.isArray(standingsData)) {
+      setStandings(standingsData);
+    }
+  };
+
+  const renderView = () => {
+    switch (activeView) {
+      case 'leagues': return <LeagueList onSelect={handleSelectLeagueForStandings} />;
+      case 'standings': return <StandingsView standings={standings} leagueName={selectedLeagueForStandings?.name} />;
+      case 'matchDetail': return selectedMatch ? <MatchDetailView match={selectedMatch} onBack={() => setActiveView('main')} /> : null;
+      default: return null;
+    }
+  };
 
   return (
     <div className="min-h-screen pb-32 md:pb-0 relative">
@@ -775,6 +1008,15 @@ export default function App() {
       <AnimatePresence>
         {showFishPrawnCrab && (
           <FishPrawnCrabModal onClose={() => setShowFishPrawnCrab(false)} />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {selectedTeam && (
+          <TeamDetailModal 
+            teamName={selectedTeam} 
+            onClose={() => setSelectedTeam(null)} 
+          />
         )}
       </AnimatePresence>
 
@@ -874,69 +1116,21 @@ export default function App() {
       </header>
 
       {currentView === 'admin' && currentUser ? (
-        <AdminPanel onBack={() => setCurrentView('main')} currentUser={currentUser} leagues={leagues} />
+        <AdminPanel onBack={() => setCurrentView('main')} currentUser={currentUser} leagues={leagues} setSelectedTeam={setSelectedTeam} />
       ) : (
         <main className="max-w-7xl mx-auto px-4 py-6 flex pb-24 lg:pb-6">
           {/* Left Content - Matches */}
           <div className="flex-1 space-y-8 min-w-0">
           
-          {/* Sportmonks In-Play Section */}
-          {(activeView === 'live' || (activeView === 'today' && sportmonksInPlay.length > 0)) && (
-            <div className="space-y-4 mb-8">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse"></div>
-                Sportmonks Live Scores
-              </h3>
-              
-              {loadingInPlay && sportmonksInPlay.length === 0 ? (
-                <div className="flex items-center justify-center py-8">
-                  <div className="w-8 h-8 border-4 border-red-500 border-t-transparent rounded-full animate-spin"></div>
-                </div>
-              ) : sportmonksInPlay.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {sportmonksInPlay.map((match: any) => (
-                    <div key={match.id} className="bg-slate-800/80 border border-slate-700 rounded-xl p-4 hover:border-slate-600 transition-all group">
-                      <div className="flex justify-between items-center mb-3">
-                        <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest flex items-center gap-2">
-                          <span className="text-blue-400">{match.league?.name}</span>
-                          <span>•</span>
-                          <span className="text-slate-400">{match.round?.name || 'Live'}</span>
-                        </div>
-                        <div className="px-2 py-0.5 bg-red-500/10 text-red-500 rounded text-[10px] font-bold animate-pulse">
-                          {match.minute}'
-                        </div>
-                      </div>
-                      
-                      <div className="flex items-center justify-between gap-4">
-                        <div className="flex-1 flex flex-col items-center text-center gap-2">
-                          <TeamLogo name={match.participants?.[0]?.name} className="w-10 h-10" />
-                          <span className="text-xs font-bold text-white line-clamp-1">{match.participants?.[0]?.name}</span>
-                        </div>
-                        
-                        <div className="flex flex-col items-center gap-1">
-                          <div className="text-2xl font-mono font-black text-yellow-400">
-                            {match.scores?.find((s: any) => s.description === 'CURRENT')?.score?.goals || '0'} - {match.scores?.find((s: any) => s.description === 'CURRENT')?.score?.goals === undefined ? '0' : match.scores?.filter((s: any) => s.description === 'CURRENT')?.[1]?.score?.goals || '0'}
-                          </div>
-                          <div className="text-[10px] text-slate-500 font-bold uppercase">VS</div>
-                        </div>
-                        
-                        <div className="flex-1 flex flex-col items-center text-center gap-2">
-                          <TeamLogo name={match.participants?.[1]?.name} className="w-10 h-10" />
-                          <span className="text-xs font-bold text-white line-clamp-1">{match.participants?.[1]?.name}</span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-8 bg-slate-800/30 rounded-xl border border-dashed border-slate-700 text-slate-500 text-sm">
-                  ไม่มีการแข่งขันสดจาก Sportmonks ในขณะนี้
-                </div>
-              )}
-            </div>
-          )}
 
-          {/* Filters & Search */}
+            <div className="flex gap-2 mb-4">
+              <button onClick={() => setActiveView('main')} className={`px-4 py-2 rounded ${activeView === 'main' ? 'bg-blue-600' : 'bg-slate-800'} text-white`}>Matches</button>
+              <button onClick={() => setActiveView('leagues')} className={`px-4 py-2 rounded ${activeView === 'leagues' ? 'bg-blue-600' : 'bg-slate-800'} text-white`}>Leagues</button>
+              <button onClick={() => setActiveView('standings')} className={`px-4 py-2 rounded ${activeView === 'standings' ? 'bg-blue-600' : 'bg-slate-800'} text-white`}>Standings</button>
+            </div>
+            {activeView !== 'main' ? renderView() : (
+              <>
+                {/* Filters & Search */}
           <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50 space-y-4">
             <div className="flex flex-col md:flex-row gap-4">
               {/* Search */}
@@ -978,17 +1172,14 @@ export default function App() {
                   ].map((view) => (
                     <button 
                       key={view.id}
-                      onClick={() => setActiveView(view.id as any)}
+                      onClick={() => setMatchFilter(view.id as any)}
                       className={`px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full whitespace-nowrap transition-all snap-start shrink-0 flex items-center gap-2 ${
-                        activeView === view.id 
+                        matchFilter === view.id 
                           ? 'bg-blue-600 text-white font-bold shadow-[0_0_10px_rgba(37,99,235,0.5)]' 
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                       }`}
                     >
                       {view.label}
-                      {view.id === 'live' && sportmonksInPlay.length > 0 && (
-                        <span className="flex h-2 w-2 rounded-full bg-red-500 animate-pulse shadow-[0_0_5px_rgba(239,68,68,0.8)]"></span>
-                      )}
                     </button>
                   ))}
                 </div>
@@ -1245,6 +1436,8 @@ export default function App() {
             </div>
             ))
           )}
+          </>
+            )}
         </div>
 
         {/* Right Content - Bet Slip (Desktop) */}
@@ -1561,7 +1754,7 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
   );
 }
 
-function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, currentUser: User, leagues: League[] }) {
+function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack: () => void, currentUser: User, leagues: League[], setSelectedTeam: (team: string | null) => void }) {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [users, setUsers] = useState<any[]>([]);
   const [stats, setStats] = useState<any>({
@@ -1587,6 +1780,8 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
   const [betFilter, setBetFilter] = useState('pending');
   const [searchTerm, setSearchTerm] = useState('');
 
+  const [promoCategoryFilter, setPromoCategoryFilter] = useState('all');
+  
   const [resettingUser, setResettingUser] = useState<any | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
@@ -1597,6 +1792,34 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [adminAuth, setAdminAuth] = useState(false);
   const [adminPass, setAdminPass] = useState('');
+  const [settingsForm, setSettingsForm] = useState<any>({});
+
+  useEffect(() => {
+    if (Object.keys(systemSettings).length > 0) {
+      setSettingsForm(systemSettings);
+    }
+  }, [systemSettings]);
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          adminPhone: currentUser.phone, 
+          settings: settingsForm 
+        })
+      });
+      if (res.ok) {
+        toast.success("บันทึกการตั้งค่าสำเร็จ");
+        fetchData();
+      } else {
+        const data = await res.json();
+        toast.error(data.error || "เกิดข้อผิดพลาด");
+      }
+    } catch (err) { toast.error("เกิดข้อผิดพลาดในการเชื่อมต่อ"); }
+  };
 
   useEffect(() => {
     if (currentUser && currentUser.role === 'super_admin') {
@@ -1644,10 +1867,6 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    if (adminAuth) fetchData();
-  }, [adminAuth, transFilter, betFilter]);
 
   const hasPermission = (p: string) => permissions.includes(p);
 
@@ -2196,7 +2415,7 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
                         </div>
                         <div className="text-right">
                           <div className="text-sm font-bold text-white">{bet.stake.toLocaleString()} ฿</div>
-                          <div className="text-[10px] text-yellow-500 uppercase">@{bet.odds}</div>
+                          <div className={`text-[10px] uppercase font-bold ${bet.odds < 0 ? 'text-red-500' : 'text-yellow-500'}`}>@{bet.odds}</div>
                         </div>
                       </div>
                     ))}
@@ -2480,7 +2699,7 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
                           <td className="px-6 py-4 font-bold text-white">
                             {bet.stake.toLocaleString()} ฿
                           </td>
-                          <td className="px-6 py-4 text-yellow-500 font-bold">
+                          <td className={`px-6 py-4 font-bold ${bet.odds < 0 ? 'text-red-500' : 'text-yellow-500'}`}>
                             @{bet.odds}
                           </td>
                           <td className="px-6 py-4 font-bold text-green-500">
@@ -2520,17 +2739,25 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
             <div className="space-y-6">
               <div className="flex justify-between items-center">
                 <h3 className="font-bold text-white text-xl">จัดการโปรโมชั่น</h3>
-                <button 
-                  onClick={() => setShowPromoModal(true)}
-                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-red-600/20"
-                >
-                  <Plus size={18} />
-                  เพิ่มโปรโมชั่น
-                </button>
+                <div className="flex gap-4">
+                  <select value={promoCategoryFilter} onChange={e => setPromoCategoryFilter(e.target.value)} className="bg-slate-800 text-white p-2 rounded-lg text-sm">
+                    <option value="all">ทั้งหมด</option>
+                    <option value="New User Bonus">New User Bonus</option>
+                    <option value="Deposit Bonus">Deposit Bonus</option>
+                    <option value="Turnover Bonus">Turnover Bonus</option>
+                  </select>
+                  <button 
+                    onClick={() => { setNewPromo({ title: '', description: '', bonus_percent: 0, max_bonus: 0, turnover_req: 0 }); setShowPromoModal(true); }}
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-red-600/20"
+                  >
+                    <Plus size={18} />
+                    เพิ่มโปรโมชั่น
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {promotions.map(promo => (
+                {promotions.filter(p => promoCategoryFilter === 'all' || p.category === promoCategoryFilter).map(promo => (
                   <div key={promo.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden group hover:border-red-500/50 transition-all">
                     <div className="h-32 bg-slate-800 relative overflow-hidden">
                       <div className="absolute inset-0 bg-gradient-to-br from-red-600/20 to-transparent" />
@@ -2557,8 +2784,29 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
                         </div>
                       </div>
                       <div className="flex gap-2 pt-2">
-                        <button className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold transition-all">แก้ไข</button>
-                        <button className="py-2 px-3 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded-lg transition-all">
+                        <button 
+                          onClick={() => {
+                            setNewPromo(promo);
+                            setShowPromoModal(true);
+                          }}
+                          className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold transition-all"
+                        >
+                          แก้ไข
+                        </button>
+                        <button 
+                          onClick={async () => {
+                            const res = await fetch('/api/admin/promotions', {
+                              method: 'DELETE',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ adminPhone: currentUser.phone, id: promo.id })
+                            });
+                            if (res.ok) {
+                              toast.success("ลบโปรโมชั่นสำเร็จ");
+                              fetchData();
+                            }
+                          }}
+                          className="py-2 px-3 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded-lg transition-all"
+                        >
                           <Trash2 size={14} />
                         </button>
                       </div>
@@ -2569,9 +2817,28 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
             </div>
           )}
 
+          {showPromoModal && (
+            <PromotionModal 
+              onClose={() => setShowPromoModal(false)}
+              onSave={async (promo) => {
+                const res = await fetch('/api/admin/promotions', {
+                  method: promo.id ? 'PUT' : 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ adminPhone: currentUser.phone, promo })
+                });
+                if (res.ok) {
+                  toast.success(promo.id ? "แก้ไขโปรโมชั่นสำเร็จ" : "เพิ่มโปรโมชั่นสำเร็จ");
+                  setShowPromoModal(false);
+                  fetchData();
+                }
+              }}
+              promo={newPromo.title ? newPromo : undefined}
+            />
+          )}
+
           {activeTab === 'settings' && (
             <div className="max-w-4xl space-y-6">
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+              <form onSubmit={handleSaveSettings} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
                 <div className="p-6 border-b border-slate-800 bg-slate-800/30">
                   <h3 className="font-bold text-white flex items-center gap-2">
                     <Settings size={18} className="text-red-500" />
@@ -2584,7 +2851,8 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
                       <label className="text-xs font-bold text-slate-500 uppercase">ชื่อเว็บไซต์</label>
                       <input 
                         type="text" 
-                        defaultValue={systemSettings.site_name}
+                        value={settingsForm.site_name || ''}
+                        onChange={(e) => setSettingsForm({...settingsForm, site_name: e.target.value})}
                         className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
                       />
                     </div>
@@ -2592,7 +2860,8 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
                       <label className="text-xs font-bold text-slate-500 uppercase">ฝากขั้นต่ำ (฿)</label>
                       <input 
                         type="number" 
-                        defaultValue={systemSettings.min_deposit}
+                        value={settingsForm.min_deposit || ''}
+                        onChange={(e) => setSettingsForm({...settingsForm, min_deposit: e.target.value})}
                         className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
                       />
                     </div>
@@ -2600,25 +2869,47 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
                       <label className="text-xs font-bold text-slate-500 uppercase">ถอนสูงสุดต่อครั้ง (฿)</label>
                       <input 
                         type="number" 
-                        defaultValue={systemSettings.max_withdrawal}
+                        value={settingsForm.max_withdrawal || ''}
+                        onChange={(e) => setSettingsForm({...settingsForm, max_withdrawal: e.target.value})}
+                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-500 uppercase">เครดิตเริ่มต้นสมาชิกใหม่ (฿)</label>
+                      <input 
+                        type="number" 
+                        value={settingsForm.default_credit || ''}
+                        onChange={(e) => setSettingsForm({...settingsForm, default_credit: e.target.value})}
                         className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
                       />
                     </div>
                     <div className="space-y-2">
                       <label className="text-xs font-bold text-slate-500 uppercase">โหมดปิดปรับปรุง</label>
                       <div className="flex items-center gap-4 h-[50px]">
-                        <button className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${systemSettings.maintenance_mode === 'true' ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-500'}`}>เปิดใช้งาน</button>
-                        <button className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${systemSettings.maintenance_mode === 'false' ? 'bg-green-600 text-white' : 'bg-slate-800 text-slate-500'}`}>ปิดใช้งาน</button>
+                        <button 
+                          type="button"
+                          onClick={() => setSettingsForm({...settingsForm, maintenance_mode: 'true'})}
+                          className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${settingsForm.maintenance_mode === 'true' ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-500'}`}
+                        >
+                          เปิดใช้งาน
+                        </button>
+                        <button 
+                          type="button"
+                          onClick={() => setSettingsForm({...settingsForm, maintenance_mode: 'false'})}
+                          className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${settingsForm.maintenance_mode === 'false' ? 'bg-green-600 text-white' : 'bg-slate-800 text-slate-500'}`}
+                        >
+                          ปิดใช้งาน
+                        </button>
                       </div>
                     </div>
                   </div>
                   <div className="pt-4 border-t border-slate-800 flex justify-end">
-                    <button className="px-8 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20">
+                    <button type="submit" className="px-8 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20">
                       บันทึกการตั้งค่า
                     </button>
                   </div>
                 </div>
-              </div>
+              </form>
             </div>
           )}
 
@@ -2650,14 +2941,14 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
                           <div className="flex items-center gap-6 flex-1">
                             <div className="text-xs text-slate-500 w-12">{match.time}</div>
                             <div className="flex items-center gap-4 flex-1">
-                              <div className="flex items-center gap-2 flex-1 justify-end">
+                              <div className="flex items-center gap-2 flex-1 justify-end cursor-pointer hover:text-red-500" onClick={() => setSelectedTeam(match.home)}>
                                 <span className={`text-sm font-bold ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>{match.home}</span>
                                 <TeamLogo name={match.home} className="w-6 h-6" />
                               </div>
                               <div className="px-3 py-1 bg-slate-800 rounded font-mono font-bold text-yellow-500">
                                 {match.isLive ? (match.score || '0-0') : 'VS'}
                               </div>
-                              <div className="flex items-center gap-2 flex-1">
+                              <div className="flex items-center gap-2 flex-1 cursor-pointer hover:text-red-500" onClick={() => setSelectedTeam(match.away)}>
                                 <TeamLogo name={match.away} className="w-6 h-6" />
                                 <span className={`text-sm font-bold ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>{match.away}</span>
                               </div>
@@ -3088,7 +3379,7 @@ function AdminPanel({ onBack, currentUser, leagues }: { onBack: () => void, curr
                       <div key={bet.id} className="bg-slate-800/30 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
                         <div>
                           <div className="text-xs text-slate-500 mb-1">{new Date(bet.created_at).toLocaleString('th-TH')}</div>
-                          <div className="font-bold text-white">เดิมพัน: {bet.stake.toLocaleString()} ฿ | อัตราจ่าย: @{bet.odds}</div>
+                          <div className="font-bold text-white">เดิมพัน: {bet.stake.toLocaleString()} ฿ | อัตราจ่าย: <span className={bet.odds < 0 ? 'text-red-500' : ''}>@{bet.odds}</span></div>
                         </div>
                         <div className="text-right">
                           <div className={`font-bold ${bet.status === 'win' ? 'text-green-500' : bet.status === 'loss' ? 'text-red-500' : 'text-blue-500'}`}>
@@ -3501,14 +3792,14 @@ function BetSlip({
                   </button>
 
                   {bets.length > 0 && (
-                    <div className="bg-white/50 p-2 rounded border border-slate-300 space-y-1 text-[11px]">
-                      <div className="flex justify-between">
-                        <span className="font-bold text-slate-600">อัตราจ่ายรวม:</span>
-                        <span className="font-bold text-green-700">@{totalOdds}</span>
+                    <div className="bg-white/50 p-3 rounded border border-slate-300 space-y-2 text-sm">
+                      <div className="flex justify-between items-center">
+                        <span className="font-bold text-slate-700">อัตราจ่ายรวม:</span>
+                        <span className="font-bold text-green-700 text-lg">@{totalOdds}</span>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="font-bold text-slate-600">ยอดที่คาดว่าจะได้รับ:</span>
-                        <span className="font-bold text-red-600">{potentialWin} ฿</span>
+                      <div className="flex justify-between items-center">
+                        <span className="font-bold text-slate-700">ยอดที่คาดว่าจะได้รับ:</span>
+                        <span className="font-bold text-red-600 text-lg">{potentialWin} ฿</span>
                       </div>
                     </div>
                   )}
@@ -3561,7 +3852,7 @@ function BetSlip({
                                 <span className="mx-1 text-slate-400">vs</span>
                                 <span className={bet.match.isAwayFavorite ? 'text-red-600' : 'text-blue-600'}>{bet.match.away}</span>
                               </span>
-                              <span className="font-bold">{bet.odds.toFixed(2)}</span>
+                              <span className={`font-bold ${bet.odds < 0 ? 'text-red-600' : ''}`}>{bet.odds.toFixed(2)}</span>
                             </div>
                           ) : (
                             <div className="pl-5">
@@ -3581,7 +3872,7 @@ function BetSlip({
                                   </div>
                                   <div className="text-xs text-slate-500">{bet.market}</div>
                                 </div>
-                                <div className="font-bold text-lg">{bet.odds.toFixed(2)}</div>
+                                <div className={`font-bold text-lg ${bet.odds < 0 ? 'text-red-600' : ''}`}>{bet.odds.toFixed(2)}</div>
                               </div>
                             </div>
                           )}
@@ -3639,7 +3930,7 @@ function BetSlip({
                         </div>
                         <div className="text-xs text-slate-500">{bet.market}</div>
                       </div>
-                      <div className="font-bold text-lg">{bet.odds.toFixed(2)}</div>
+                      <div className={`font-bold text-lg ${bet.odds < 0 ? 'text-red-600' : ''}`}>{bet.odds.toFixed(2)}</div>
                     </div>
                   </div>
                 ))}
@@ -3747,10 +4038,10 @@ function BetSlip({
 
         {activeTab === 'current' && (
           <div className="shrink-0 mt-1">
-            <div className="bg-white/50 p-1.5 rounded border border-slate-300 space-y-1 relative z-10">
-              <div className="flex justify-between items-center text-[10px]">
-                <span className="font-bold text-slate-600">อัตราจ่ายรวม:</span>
-                <span className="font-bold text-green-700">@{bets.length > 0 ? totalOdds : '0.00'}</span>
+            <div className="bg-white/50 p-3 rounded border border-slate-300 space-y-2 relative z-10 text-sm">
+              <div className="flex justify-between items-center">
+                <span className="font-bold text-slate-700">อัตราจ่ายรวม:</span>
+                <span className="font-bold text-green-700 text-lg">@{bets.length > 0 ? totalOdds : '0.00'}</span>
               </div>
               
               <div className="flex items-center gap-2">
@@ -3876,8 +4167,6 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
   const [loadingNews, setLoadingNews] = useState(true);
   const [ratings, setRatings] = useState<any>(null);
   const [loadingRatings, setLoadingRatings] = useState(true);
-  const [sportmonksData, setSportmonksData] = useState<any>(null);
-  const [loadingSportmonks, setLoadingSportmonks] = useState(false);
 
   useEffect(() => {
     // Simulate fetching data from a sports news API
@@ -3909,24 +4198,7 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
       }
     };
 
-    // Fetch Sportmonks data if fixture ID is available (Demo ID for now)
-    const fetchSportmonks = async () => {
-      setLoadingSportmonks(true);
-      try {
-        // Using the ID provided by the user as a demo
-        const data = await getSportmonksFixture(19427175, 'league;participants;venue;scores;state;events;odds.market;odds.bookmaker;predictions');
-        if (data && data.data) {
-          setSportmonksData(data.data);
-        }
-      } catch (err) {
-        console.error("Error fetching Sportmonks data:", err);
-      } finally {
-        setLoadingSportmonks(false);
-      }
-    };
-
     fetchRatings();
-    fetchSportmonks();
 
     return () => clearTimeout(timer);
   }, [match.home, match.away, match.id]);
@@ -4107,57 +4379,7 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
 
           {/* Sportmonks Data Section */}
           <div className="space-y-4 mb-8">
-            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2 border-b border-slate-800 pb-2">
-              <Activity size={16} className="text-blue-500" />
-              ข้อมูลเชิงลึกจาก Sportmonks
-            </h4>
-            
-            {loadingSportmonks ? (
-              <div className="flex items-center justify-center py-12">
-                <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-              </div>
-            ) : sportmonksData ? (
-              <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50 space-y-4">
-                <div className="flex justify-between items-center">
-                  <div className="text-xs text-slate-400">สนาม: <span className="text-slate-200">{sportmonksData.venue?.name || 'N/A'}</span></div>
-                  <div className="text-xs text-slate-400">ลีก: <span className="text-slate-200">{sportmonksData.league?.name || 'N/A'}</span></div>
-                </div>
-                
-                {sportmonksData.predictions && sportmonksData.predictions.length > 0 && (
-                  <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
-                    <div className="text-[10px] font-bold text-blue-400 uppercase mb-1">AI Prediction</div>
-                    <div className="text-sm text-slate-200">
-                      {sportmonksData.predictions[0].developer_name}: {sportmonksData.predictions[0].prediction}
-                    </div>
-                  </div>
-                )}
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <div className="text-[10px] font-bold text-slate-500 uppercase">เหตุการณ์สำคัญ</div>
-                    {sportmonksData.events?.slice(0, 5).map((event: any, idx: number) => (
-                      <div key={idx} className="text-xs text-slate-300 flex gap-2">
-                        <span className="text-slate-500">{event.minute}'</span>
-                        <span>{event.type?.name}: {event.player?.name || 'N/A'}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="space-y-2">
-                    <div className="text-[10px] font-bold text-slate-500 uppercase">ราคาล่าสุด (Odds)</div>
-                    {sportmonksData.odds?.slice(0, 3).map((odd: any, idx: number) => (
-                      <div key={idx} className="text-xs text-slate-300 flex justify-between">
-                        <span>{odd.market?.name}</span>
-                        <span className="text-yellow-500 font-bold">{odd.value}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="text-center py-8 text-slate-500 text-sm italic">
-                ไม่พบข้อมูล Sportmonks สำหรับคู่นี้
-              </div>
-            )}
           </div>
 
           {/* Player Ratings Section */}

@@ -100,3 +100,33 @@ export async function getSportmonksInPlayLivescores(include: string = '') {
   if (!res.ok) return null;
   return await res.json();
 }
+
+export async function getSoccerLeagues() {
+  const res = await fetch('/api/soccer/leagues');
+  if (!res.ok) return null;
+  return await res.json();
+}
+
+export async function getSoccerToday() {
+  const res = await fetch('/api/soccer/today');
+  if (!res.ok) return null;
+  return await res.json();
+}
+
+export async function getSoccerLeagueMatches(leagueId: string) {
+  const res = await fetch(`/api/soccer/league/${leagueId}`);
+  if (!res.ok) return null;
+  return await res.json();
+}
+
+export async function getSoccerLeagueStandings(leagueId: string) {
+  const res = await fetch(`/api/soccer/standings/${leagueId}`);
+  if (!res.ok) return null;
+  return await res.json();
+}
+
+export async function getSoccerMatchDetail(league: string, matchId: string) {
+  const res = await fetch(`/api/soccer/match/${league}/${matchId}`);
+  if (!res.ok) return null;
+  return await res.json();
+}

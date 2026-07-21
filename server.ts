@@ -80,12 +80,22 @@ db.exec(`
     bonus_percent REAL,
     max_bonus REAL,
     turnover_req REAL,
+    category TEXT,
     start_date DATETIME,
     end_date DATETIME,
     status TEXT DEFAULT 'active', -- 'active', 'inactive'
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
+`);
 
+// Migration: Add category column if it doesn't exist
+try {
+  db.prepare("ALTER TABLE promotions ADD COLUMN category TEXT").run();
+} catch (e) {
+  // Column might already exist
+}
+
+db.exec(`
   CREATE TABLE IF NOT EXISTS system_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -108,6 +118,7 @@ db.exec(`
     permissions TEXT NOT NULL -- JSON array of strings
   );
 `);
+
 
 // Helper functions
 const hashPassword = (password: string) => crypto.createHash('sha256').update(password).digest('hex');
@@ -137,7 +148,8 @@ const seedRoles = () => {
     { key: 'min_deposit', value: '100' },
     { key: 'max_withdrawal', value: '50000' },
     { key: 'site_name', value: '90Retrobet' },
-    { key: 'maintenance_mode', value: 'false' }
+    { key: 'maintenance_mode', value: 'false' },
+    { key: 'default_credit', value: '10000' }
   ];
   const insertSetting = db.prepare("INSERT OR IGNORE INTO system_settings (key, value) VALUES (?, ?)");
   settings.forEach(s => insertSetting.run(s.key, s.value));
@@ -448,11 +460,11 @@ function calculateLiveMinute(part: string, timer: string) {
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = 3000;
 
   app.use(cors());
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server });
+  const wss = new WebSocketServer({ server, path: "/ws" });
 
   const fetchAllGoal7Data = async () => {
     console.log("Fetching all data from Goal7...");
@@ -700,9 +712,12 @@ async function startServer() {
       return res.status(400).json({ error: "กรุณากรอกเบอร์โทรศัพท์และรหัสผ่าน" });
     }
     try {
-      const stmt = db.prepare("INSERT INTO users (phone, password, password_plain, line_id, role) VALUES (?, ?, ?, ?, ?)");
+      const defaultCredit = db.prepare("SELECT value FROM system_settings WHERE key = 'default_credit'").get() as any;
+      const credit = defaultCredit ? parseFloat(defaultCredit.value) : 10000;
+      
+      const stmt = db.prepare("INSERT INTO users (phone, password, password_plain, line_id, role, credit) VALUES (?, ?, ?, ?, ?, ?)");
       const role = (phone === '0000000000' || phone === 'admin') ? 'admin' : 'user'; // Simple admin setup
-      const info = stmt.run(phone, hashPassword(password), password, lineId || null, role);
+      const info = stmt.run(phone, hashPassword(password), password, lineId || null, role, credit);
       const user = db.prepare("SELECT id, phone, line_id, credit, role FROM users WHERE id = ?").get(info.lastInsertRowid);
       res.json({ user });
     } catch (error: any) {
@@ -1085,14 +1100,26 @@ async function startServer() {
   });
 
   app.post("/api/admin/promotions", (req, res) => {
-    const { adminPhone, title, description, bonus_percent, max_bonus, turnover_req } = req.body;
+    const { adminPhone, title, description, bonus_percent, max_bonus, turnover_req, category } = req.body;
     if (!adminPhone || !checkAdminPermission(adminPhone, 'promotions')) return res.status(403).json({ error: "Forbidden" });
     try {
-      db.prepare("INSERT INTO promotions (title, description, bonus_percent, max_bonus, turnover_req) VALUES (?, ?, ?, ?, ?)")
-        .run(title, description, bonus_percent, max_bonus, turnover_req);
+      db.prepare("INSERT INTO promotions (title, description, bonus_percent, max_bonus, turnover_req, category) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(title, description, bonus_percent, max_bonus, turnover_req, category);
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: "Failed to create promo" });
+    }
+  });
+
+  app.put("/api/admin/promotions", (req, res) => {
+    const { adminPhone, promo } = req.body;
+    if (!adminPhone || !checkAdminPermission(adminPhone, 'promotions')) return res.status(403).json({ error: "Forbidden" });
+    try {
+      db.prepare("UPDATE promotions SET title = ?, description = ?, bonus_percent = ?, max_bonus = ?, turnover_req = ?, category = ?, status = ? WHERE id = ?")
+        .run(promo.title, promo.description, promo.bonus_percent, promo.max_bonus, promo.turnover_req, promo.category, promo.status, promo.id);
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: "Failed to update promo" });
     }
   });
 
@@ -1272,6 +1299,12 @@ async function startServer() {
     res.json({ status: "ok" });
   });
 
+  app.post("/api/log-ws", express.json(), (req, res) => {
+    console.log("Frontend reported WS URL:", req.body.url);
+    console.log("Frontend reported WS Error:", req.body.error);
+    res.json({ status: "ok" });
+  });
+
   app.get("/api/team-logo", async (req, res) => {
     const { name } = req.query;
     if (!name || typeof name !== 'string') {
@@ -1310,42 +1343,29 @@ async function startServer() {
     }
   });
 
-  app.get("/api/sportmonks/fixture/:id", async (req, res) => {
-    const { id } = req.params;
-    const { includes } = req.query;
-    const token = process.env.SPORTMONKS_API_TOKEN;
+  app.get("/api/soccer/:endpoint(*)", async (req, res) => {
+    const { endpoint } = req.params;
+    const query = new URLSearchParams(req.query as any).toString();
+    const token = process.env.SOCCER_API_KEY;
     
     if (!token) {
-      return res.status(500).json({ error: "Sportmonks API token not configured" });
+      return res.status(500).json({ error: "Soccer API token not configured" });
     }
 
     try {
-      const url = `https://api.sportmonks.com/v3/football/fixtures/${id}?api_token=${token}${includes ? `&includes=${includes}` : ''}`;
-      const response = await fetch(url);
+      const url = `https://soccer-scores-live.p.rapidapi.com/soccer/${endpoint}${query ? `?${query}` : ''}`;
+      const response = await fetch(url, {
+        headers: {
+          'x-rapidapi-key': token,
+          'x-rapidapi-host': 'soccer-scores-live.p.rapidapi.com',
+          'Content-Type': 'application/json'
+        }
+      });
       const data = await response.json();
       res.json(data);
     } catch (error) {
-      console.error("Error fetching Sportmonks data:", error);
-      res.status(500).json({ error: "Failed to fetch Sportmonks data" });
-    }
-  });
-
-  app.get("/api/sportmonks/livescores/inplay", async (req, res) => {
-    const { include } = req.query;
-    const token = process.env.SPORTMONKS_API_TOKEN;
-    
-    if (!token) {
-      return res.status(500).json({ error: "Sportmonks API token not configured" });
-    }
-
-    try {
-      const url = `https://api.sportmonks.com/v3/football/livescores/inplay?api_token=${token}${include ? `&include=${include}` : ''}`;
-      const response = await fetch(url);
-      const data = await response.json();
-      res.json(data);
-    } catch (error) {
-      console.error("Error fetching Sportmonks livescores:", error);
-      res.status(500).json({ error: "Failed to fetch Sportmonks livescores" });
+      console.error("Error fetching Soccer API data:", error);
+      res.status(500).json({ error: "Failed to fetch Soccer API data" });
     }
   });
 
@@ -1359,7 +1379,10 @@ async function startServer() {
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { 
+        middlewareMode: true,
+        hmr: false
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);
