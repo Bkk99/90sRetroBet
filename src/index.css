@@ -7,9 +7,40 @@
 
 body {
   font-family: "Kanit", sans-serif;
-  background-color: #0f172a;
-  color: #f8fafc;
+  background-color: #fafafa; /* Off-white base */
+  color: #1e293b; /* slate-800 for text */
   overflow-x: hidden;
+}
+
+/* Aura Background Effect (Luxury Pastel Theme) */
+body::before {
+  content: "";
+  position: fixed;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: 
+    radial-gradient(circle at 50% 20%, rgba(244, 114, 182, 0.15) 0%, transparent 40%), /* Pink 400 */
+    radial-gradient(circle at 80% 50%, rgba(251, 113, 133, 0.1) 0%, transparent 40%), /* Rose 400 */
+    radial-gradient(circle at 20% 80%, rgba(216, 180, 254, 0.1) 0%, transparent 40%); /* Purple 300 */
+  z-index: -2;
+  animation: auraRotate 60s linear infinite;
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  opacity: 0.02; /* Very subtle noise */
+  z-index: -1;
+  pointer-events: none;
+}
+
+@keyframes auraRotate {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
 }
 
 /* Paper receipt effect for the bill */
@@ -72,4 +103,13 @@ body {
   pointer-events: none;
   z-index: 0;
   border-radius: inherit;
+}
+
+/* Utilities */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
 }

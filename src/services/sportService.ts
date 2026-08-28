@@ -101,6 +101,32 @@ export async function getSportmonksInPlayLivescores(include: string = '') {
   return await res.json();
 }
 
+export async function getMatchStatistics(eventId: number) {
+  const url = `https://${RAPID_API_HOST}/api/v1/event/${eventId}/statistics`;
+  const res = await fetch(url, {
+    headers: {
+      'x-rapidapi-key': RAPID_API_KEY,
+      'x-rapidapi-host': RAPID_API_HOST,
+      'Content-Type': 'application/json'
+    }
+  });
+  if (!res.ok) return null;
+  return await res.json();
+}
+
+export async function getMatchMedia(eventId: number) {
+  const url = `https://${RAPID_API_HOST}/api/v1/event/${eventId}/media`;
+  const res = await fetch(url, {
+    headers: {
+      'x-rapidapi-key': RAPID_API_KEY,
+      'x-rapidapi-host': RAPID_API_HOST,
+      'Content-Type': 'application/json'
+    }
+  });
+  if (!res.ok) return null;
+  return await res.json();
+}
+
 export async function getSoccerLeagues() {
   const res = await fetch('/api/soccer/leagues');
   if (!res.ok) return null;

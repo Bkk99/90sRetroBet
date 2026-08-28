@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Receipt, Trash2, X, TrendingUp, Clock, CheckCircle2, AlertCircle, ChevronRight, ChevronLeft, 
@@ -6,11 +6,14 @@ import {
   ChevronDown, ChevronUp, Bell, Home, LogIn, UserPlus, User, Users, LogOut, Eye, EyeOff, 
   LayoutDashboard, Menu, Wallet, ArrowUpRight, ArrowDownLeft, Dices, RefreshCw, 
   Settings, Shield, Gift, BarChart3, FileText, CheckCircle, XCircle, Ban, Star, 
-  CreditCard, Landmark, Filter, Calendar
+  CreditCard, Landmark, Filter, Calendar, Video, ExternalLink, Play, Send,
+  Mail, FileSpreadsheet, CalendarDays, Layout, ClipboardList, MessageSquare, Share2, Globe, Box
 } from 'lucide-react';
+import { UFABETAssistant } from './components/UFABETAssistant';
+
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, 
-  LineChart, Line, AreaChart, Area, PieChart, Pie, Cell 
+  LineChart, Line, AreaChart, Area, PieChart, Pie, Cell, Legend 
 } from 'recharts';
 import { Toaster, toast } from 'sonner';
 import { searchTeam, getTeamLogo, getSoccerLeagues, getSoccerLeagueStandings, getSoccerMatchDetail } from './services/sportService';
@@ -28,6 +31,7 @@ interface User {
 
 interface Match {
   id: string;
+  liveId?: string;
   date?: string;
   time: string;
   home: string;
@@ -47,7 +51,9 @@ interface Match {
   leagueName?: string;
   leagueLogo?: string;
   prediction?: string;
+  tip?: string;
   fullTimeText?: string;
+  source?: string;
 }
 
 interface League {
@@ -91,6 +97,133 @@ const NEWS_TICKER = [
 // --- Global Cache ---
 const logoCache = new Map<string, string | 'NOT_FOUND'>();
 
+const TRANSLATIONS = {
+  th: {
+    home: "หน้าแรก",
+    live: "บอลสด",
+    today: "วันนี้",
+    upcoming: "ล่วงหน้า",
+    results: "ผลการแข่งขัน",
+    myBets: "โพยของฉัน",
+    history: "ประวัติ",
+    newsLatest: "ข่าวล่าสุด",
+    menuNav: "เมนูหลัก",
+    topLeagues: "ลีกยอดนิยม",
+    betslip: "บิลเดิมพัน",
+    draw: "เสมอ",
+    matches: "การแข่งขัน",
+    leagues: "ลีก",
+    standings: "ตารางคะแนน",
+    status: "สถานะปัจจุบัน",
+    liveMatches: "การแข่งขันสด",
+    todayMatches: "การแข่งขันวันนี้",
+    upcomingSchedule: "ตารางล่วงหน้า",
+    matchResults: "ผลการแข่งขัน",
+    liveScore: "ชุดบอลสด",
+    matchesRunning: "คู่กำลังแข่ง",
+    games: "เกมพื้นบ้าน",
+    rank: "อันดับ",
+    team: "ทีม",
+    points: "แต้ม",
+    selectFavLeague: "เลือกลีกโปรด",
+    top5: "ตารางคะแนน (Top 5)",
+    noStandings: "ไม่พบข้อมูลตารางคะแนน",
+    loginRequired: "กรุณาเข้าสู่ระบบก่อนวางเดิมพัน",
+    errorOccurred: "เกิดข้อผิดพลาด",
+    login: "เข้าสู่ระบบ",
+    register: "สมัครสมาชิก",
+    quickBet: "เดิมพันทันที",
+    stake: "เงินเดิมพัน",
+    confirm: "ยืนยัน",
+    cancel: "ยกเลิก",
+    search: "ค้นหา...",
+    noResults: "ไม่พบข้อมูล",
+    notification: "แจ้งเตือน",
+    settings: "ตั้งค่า",
+    deposit: "ฝากเงิน",
+    withdraw: "ถอนเงิน",
+    credit: "ยอดเงิน",
+    allSports: "กีฬาทั้งหมด",
+    football: "ฟุตบอล",
+    basketball: "บาสเกตบอล",
+    tennis: "เทนนิส",
+    esports: "อีสปอร์ต",
+    league: "ลีก",
+    time: "เวลา",
+    teams: "ทีมแข่งขัน",
+    hdp: "แฮนดิแคป",
+    ou: "สูง/ต่ำ",
+    odds: "ค่าน้ำ",
+    tip: "ทิปบอล",
+    betNow: "เดิมพันทันที",
+    all: "ทั้งหมด",
+    currentStatus: "สถานะปัจจุบัน",
+    liveCompetitions: "บอลที่กำลังแข่ง",
+  },
+  en: {
+    home: "Home",
+    live: "Live",
+    today: "Today",
+    upcoming: "Upcoming",
+    results: "Results",
+    myBets: "My Bets",
+    history: "History",
+    newsLatest: "Latest News",
+    menuNav: "Main Menu",
+    topLeagues: "Top Leagues",
+    betslip: "Betslip",
+    draw: "Draw",
+    matches: "Matches",
+    leagues: "Leagues",
+    standings: "Standings",
+    status: "Current Status",
+    liveMatches: "Live Matches",
+    todayMatches: "Today's Matches",
+    upcomingSchedule: "Upcoming Schedule",
+    matchResults: "Match Results",
+    liveScore: "Live Score",
+    matchesRunning: "Matches Live",
+    games: "Games",
+    rank: "Rank",
+    team: "Team",
+    points: "Points",
+    selectFavLeague: "Select Favorite League",
+    top5: "Standings (Top 5)",
+    noStandings: "No standings data found",
+    loginRequired: "Please login to place a bet",
+    errorOccurred: "An error occurred",
+    login: "Login",
+    register: "Register",
+    quickBet: "Quick Bet",
+    stake: "Stake",
+    confirm: "Confirm",
+    cancel: "Cancel",
+    search: "Search...",
+    noResults: "No results",
+    notification: "Notifications",
+    settings: "Settings",
+    deposit: "Deposit",
+    withdraw: "Withdraw",
+    credit: "Credit",
+    allSports: "All Sports",
+    football: "Football",
+    basketball: "Basketball",
+    tennis: "Tennis",
+    esports: "eSports",
+    league: "League",
+    time: "Time",
+    teams: "Teams",
+    hdp: "Handicap",
+    ou: "Over/Under",
+    odds: "Odds",
+    tip: "Tip",
+    betNow: "Bet Now",
+    all: "All",
+    currentStatus: "Current Status",
+    liveCompetitions: "Live Competitions",
+  }
+};
+
 const LeagueList = ({ onSelect }: { onSelect: (league: any) => void }) => {
   const [apiLeagues, setApiLeagues] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -113,7 +246,7 @@ const LeagueList = ({ onSelect }: { onSelect: (league: any) => void }) => {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-2xl font-bold text-white">Leagues</h2>
+      <h2 className="text-2xl font-bold text-slate-800">Leagues</h2>
       {loading ? (
         <div className="text-slate-400 text-center py-8">Loading leagues...</div>
       ) : (
@@ -122,13 +255,13 @@ const LeagueList = ({ onSelect }: { onSelect: (league: any) => void }) => {
             <button 
               key={league.slug || league.id} 
               onClick={() => onSelect({ id: league.slug || league.id, name: league.name })} 
-              className="bg-slate-800 p-4 rounded-xl text-white hover:bg-slate-700 flex items-center justify-between transition-colors border border-slate-700 hover:border-slate-500"
+              className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md p-4 rounded-xl text-slate-800 hover:bg-slate-100 flex items-center justify-between transition-colors border border-blue-500/20 hover:border-slate-500"
             >
               <div className="flex flex-col items-start">
                 <span className="font-bold text-lg">{league.name}</span>
                 <span className="text-sm text-slate-400">{league.country}</span>
               </div>
-              <ChevronRight className="text-slate-500" size={20} />
+              <ChevronRight className="text-slate-400" size={20} />
             </button>
           ))}
         </div>
@@ -139,11 +272,11 @@ const LeagueList = ({ onSelect }: { onSelect: (league: any) => void }) => {
 
 const StandingsView = ({ standings, leagueName }: { standings: any[], leagueName?: string }) => (
   <div className="space-y-4">
-    <h2 className="text-2xl font-bold text-white">{leagueName || 'League'} Standings</h2>
-    <div className="bg-slate-800 rounded-xl overflow-x-auto">
-      <table className="w-full text-white min-w-[600px]">
+    <h2 className="text-2xl font-bold text-slate-800">{leagueName || 'League'} Standings</h2>
+    <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-xl overflow-x-auto">
+      <table className="w-full text-slate-800 min-w-[600px]">
         <thead>
-          <tr className="bg-slate-700 text-sm text-slate-300">
+          <tr className="bg-slate-100 text-sm text-slate-400">
             <th className="p-3 text-center w-12">#</th>
             <th className="p-3 text-left">Team</th>
             <th className="p-3 text-center w-12" title="Played">P</th>
@@ -158,43 +291,75 @@ const StandingsView = ({ standings, leagueName }: { standings: any[], leagueName
         </thead>
         <tbody>
           {standings.map((team: any) => (
-            <tr key={team.team?.id || team.team || team.rank} className="border-b border-slate-700/50 hover:bg-slate-700/30 transition-colors">
-              <td className="p-3 text-center font-mono text-slate-400">{team.rank || team.position}</td>
+            <tr key={team.team?.id || team.team || team.rank} className="border-b border-blue-500/20/50 hover:bg-slate-100/30 transition-colors">
+              <td className="p-3 text-center  text-slate-400">{team.rank || team.position}</td>
               <td className="p-3">
                 <div className="flex items-center gap-3">
                   <TeamLogo name={team.team || team.team_name} className="w-6 h-6" />
                   <span className="font-semibold">{team.team || team.team_name}</span>
                 </div>
               </td>
-              <td className="p-3 text-center text-slate-300">{team.played}</td>
+              <td className="p-3 text-center text-slate-400">{team.played}</td>
               <td className="p-3 text-center text-green-400">{team.wins}</td>
               <td className="p-3 text-center text-slate-400">{team.draws}</td>
-              <td className="p-3 text-center text-red-400">{team.losses}</td>
-              <td className="p-3 text-center text-slate-300">{team.goalsFor}</td>
-              <td className="p-3 text-center text-slate-300">{team.goalsAgainst}</td>
-              <td className="p-3 text-center text-slate-300">{team.goalDifference}</td>
+              <td className="p-3 text-center text-blue-400">{team.losses}</td>
+              <td className="p-3 text-center text-slate-400">{team.goalsFor}</td>
+              <td className="p-3 text-center text-slate-400">{team.goalsAgainst}</td>
+              <td className="p-3 text-center text-slate-400">{team.goalDifference}</td>
               <td className="p-3 text-center font-bold text-yellow-400">{team.points}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      <UFABETAssistant />
+      </div>
     </div>
-  </div>
-);
+  );
 
-const MatchDetailView = ({ match, onBack }: { match: any, onBack: () => void }) => (
-  <div className="space-y-6 text-white p-4">
-    <button onClick={onBack} className="text-red-500 flex items-center gap-1">
-      <ChevronLeft size={20} /> Back
-    </button>
+const MatchDetailView = ({ match, onBack, onAddToCalendar, onAddToTasks, onExportToDocs }: { match: any, onBack: () => void, onAddToCalendar?: (match: any) => void, onAddToTasks?: (match: any) => void, onExportToDocs?: (match: any) => void }) => (
+  <div className="space-y-6 text-slate-800 p-4">
+    <div className="flex items-center justify-between">
+      <button onClick={onBack} className="text-blue-500 flex items-center gap-1 font-bold">
+        <ChevronLeft size={20} /> Back
+      </button>
+      <div className="flex items-center gap-2">
+        {onExportToDocs && (
+          <button 
+            onClick={() => onExportToDocs(match)}
+            className="p-2 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-600 hover:text-white transition-all shadow-sm"
+            title="Export to Google Docs"
+          >
+            <FileText size={18} />
+          </button>
+        )}
+        {onAddToCalendar && (
+          <button 
+            onClick={() => onAddToCalendar(match)}
+            className="p-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-600 hover:text-white transition-all shadow-sm"
+            title="Add to Google Calendar"
+          >
+            <CalendarDays size={18} />
+          </button>
+        )}
+        {onAddToTasks && (
+          <button 
+            onClick={() => onAddToTasks(match)}
+            className="p-2 bg-sky-50 text-sky-600 rounded-lg hover:bg-sky-600 hover:text-white transition-all shadow-sm"
+            title="Add to Google Tasks"
+          >
+            <ClipboardList size={18} />
+          </button>
+        )}
+      </div>
+    </div>
     
-    <div className="bg-slate-800 p-6 rounded-xl border border-slate-700">
+    <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md p-6 rounded-xl border border-blue-500/20">
       <div className="flex justify-between items-center mb-6">
         <div className="flex flex-col items-center gap-2">
           <TeamLogo name={match.home} className="w-16 h-16" />
           <span className="font-bold text-lg">{match.home}</span>
         </div>
-        <div className="text-4xl font-mono font-bold">{match.score}</div>
+        <div className="text-4xl  font-bold">{match.score}</div>
         <div className="flex flex-col items-center gap-2">
           <TeamLogo name={match.away} className="w-16 h-16" />
           <span className="font-bold text-lg">{match.away}</span>
@@ -206,21 +371,21 @@ const MatchDetailView = ({ match, onBack }: { match: any, onBack: () => void }) 
     </div>
 
     {match.statistics && (
-      <div className="bg-slate-800 p-6 rounded-xl border border-slate-700">
+      <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md p-6 rounded-xl border border-blue-500/20">
         <h3 className="text-xl font-bold mb-4">Match Statistics</h3>
         <div className="space-y-4">
           {Object.keys(match.statistics.home || {}).map((stat) => (
             <div key={stat} className="grid grid-cols-3 gap-4 items-center">
-              <div className="text-right font-mono">{match.statistics.home[stat]}</div>
+              <div className="text-right ">{match.statistics.home[stat]}</div>
               <div className="text-center text-sm text-slate-400 capitalize">{stat.replace(/([A-Z])/g, ' $1')}</div>
-              <div className="text-left font-mono">{match.statistics.away[stat]}</div>
+              <div className="text-left ">{match.statistics.away[stat]}</div>
             </div>
           ))}
         </div>
       </div>
     )}
 
-    <div className="bg-slate-800 p-6 rounded-xl border border-slate-700">
+    <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md p-6 rounded-xl border border-blue-500/20">
       <h3 className="text-xl font-bold mb-4">Head-to-Head</h3>
       <p className="text-slate-400 italic">Head-to-head data is currently unavailable.</p>
     </div>
@@ -235,14 +400,16 @@ const TeamDetailModal = ({ teamName, onClose }: { teamName: string, onClose: () 
     const fetchTeamInfo = async () => {
       setLoading(true);
       try {
-        const team = await searchTeam(teamName);
+        const res = await fetch(`/api/search-team?q=${encodeURIComponent(teamName)}`);
+        if (!res.ok) throw new Error('Failed to fetch');
+        const team = await res.json();
         if (team && team.id) {
           // Assuming there's an API to get team details
           // For now, I'll simulate it or use searchTeam result if it has enough info
           setTeamInfo(team);
         }
       } catch (error) {
-        console.error("Failed to fetch team info", error);
+        // Silently handle team info fetch errors to avoid console spam
       } finally {
         setLoading(false);
       }
@@ -252,18 +419,18 @@ const TeamDetailModal = ({ teamName, onClose }: { teamName: string, onClose: () 
 
   return (
     <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-lg w-full space-y-4">
+      <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/20 rounded-2xl p-6 max-w-lg w-full space-y-4">
         <div className="flex justify-between items-center">
           <div className="flex items-center gap-3">
              <TeamLogo name={teamName} className="w-10 h-10" />
-             <h3 className="text-xl font-bold text-white">{teamName}</h3>
+             <h3 className="text-xl font-bold text-slate-800">{teamName}</h3>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white"><X size={24} /></button>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-800"><X size={24} /></button>
         </div>
         {loading ? (
           <div className="text-slate-400 text-center py-8">Loading team info...</div>
         ) : teamInfo ? (
-          <div className="space-y-4 text-slate-300">
+          <div className="space-y-4 text-slate-400">
             <p>Manager: {teamInfo.manager || 'N/A'}</p>
             <p>Recent Form: {teamInfo.form || 'N/A'}</p>
             <p>Key Players: {teamInfo.keyPlayers ? teamInfo.keyPlayers.join(', ') : 'N/A'}</p>
@@ -281,21 +448,21 @@ const PromotionModal = ({ onClose, onSave, promo }: { onClose: () => void, onSav
 
   return (
     <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-lg w-full space-y-4">
-        <h3 className="text-xl font-bold text-white">{promo ? 'แก้ไขโปรโมชั่น' : 'เพิ่มโปรโมชั่น'}</h3>
-        <input type="text" placeholder="ชื่อโปรโมชั่น" value={formData.title} onChange={e => setFormData({...formData, title: e.target.value})} className="w-full p-2 bg-slate-800 rounded text-white" />
-        <textarea placeholder="รายละเอียด" value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})} className="w-full p-2 bg-slate-800 rounded text-white" />
-        <select value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="w-full p-2 bg-slate-800 rounded text-white">
+      <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/20 rounded-2xl p-6 max-w-lg w-full space-y-4">
+        <h3 className="text-xl font-bold text-slate-800">{promo ? 'แก้ไขโปรโมชั่น' : 'เพิ่มโปรโมชั่น'}</h3>
+        <input type="text" placeholder="ชื่อโปรโมชั่น" value={formData.title} onChange={e => setFormData({...formData, title: e.target.value})} className="w-full p-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded text-slate-800" />
+        <textarea placeholder="รายละเอียด" value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})} className="w-full p-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded text-slate-800" />
+        <select value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="w-full p-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded text-slate-800">
           <option value="New User Bonus">New User Bonus</option>
           <option value="Deposit Bonus">Deposit Bonus</option>
           <option value="Turnover Bonus">Turnover Bonus</option>
         </select>
-        <input type="number" placeholder="โบนัส (%)" value={formData.bonus_percent} onChange={e => setFormData({...formData, bonus_percent: Number(e.target.value)})} className="w-full p-2 bg-slate-800 rounded text-white" />
-        <input type="number" placeholder="โบนัสสูงสุด" value={formData.max_bonus} onChange={e => setFormData({...formData, max_bonus: Number(e.target.value)})} className="w-full p-2 bg-slate-800 rounded text-white" />
-        <input type="number" placeholder="เทิร์นโอเวอร์" value={formData.turnover_req} onChange={e => setFormData({...formData, turnover_req: Number(e.target.value)})} className="w-full p-2 bg-slate-800 rounded text-white" />
+        <input type="number" placeholder="โบนัส (%)" value={formData.bonus_percent} onChange={e => setFormData({...formData, bonus_percent: Number(e.target.value)})} className="w-full p-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded text-slate-800" />
+        <input type="number" placeholder="โบนัสสูงสุด" value={formData.max_bonus} onChange={e => setFormData({...formData, max_bonus: Number(e.target.value)})} className="w-full p-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded text-slate-800" />
+        <input type="number" placeholder="เทิร์นโอเวอร์" value={formData.turnover_req} onChange={e => setFormData({...formData, turnover_req: Number(e.target.value)})} className="w-full p-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded text-slate-800" />
         <div className="flex gap-4">
-          <button onClick={onClose} className="flex-1 py-2 bg-slate-700 text-white rounded">ยกเลิก</button>
-          <button onClick={() => onSave(formData)} className="flex-1 py-2 bg-red-600 text-white rounded">บันทึก</button>
+          <button onClick={onClose} className="flex-1 py-2 bg-slate-100 text-slate-800 rounded">ยกเลิก</button>
+          <button onClick={() => onSave(formData)} className="flex-1 py-2 bg-blue-500 text-slate-800 rounded">บันทึก</button>
         </div>
       </div>
     </div>
@@ -303,26 +470,13 @@ const PromotionModal = ({ onClose, onSave, promo }: { onClose: () => void, onSav
 };
 
 const RedMarker = () => (
-  <motion.svg 
-    className="absolute inset-0 w-full h-full pointer-events-none text-red-500 z-10" 
-    viewBox="0 0 100 100" 
-    preserveAspectRatio="none"
-    initial={{ scale: 0.8, opacity: 0 }}
-    animate={{ scale: 1, opacity: 1 }}
-    exit={{ scale: 1.1, opacity: 0 }}
-    transition={{ duration: 0.2, ease: "easeOut" }}
-  >
-    <motion.path
-      d="M 10,50 C 10,20 40,10 70,15 C 90,20 95,40 90,70 C 80,95 30,95 15,80 C 5,65 5,40 20,25"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="6"
-      strokeLinecap="round"
-      initial={{ pathLength: 0, opacity: 0 }}
-      animate={{ pathLength: 1, opacity: 0.8 }}
-      transition={{ duration: 0.4, ease: "easeOut", delay: 0.1 }}
-    />
-  </motion.svg>
+  <motion.div 
+    className="absolute inset-0 border-2 border-blue-400 rounded-md pointer-events-none z-10" 
+    initial={{ opacity: 0, scale: 0.95 }}
+    animate={{ opacity: 1, scale: 1 }}
+    exit={{ opacity: 0, scale: 1.05 }}
+    transition={{ duration: 0.2 }}
+  />
 );
 
 function TeamLogo({ name, className = "w-8 h-8" }: { name: string, className?: string }) {
@@ -335,19 +489,17 @@ function TeamLogo({ name, className = "w-8 h-8" }: { name: string, className?: s
     
     const fetchLogo = async () => {
       try {
-        const team = await searchTeam(name);
-        if (team && team.id) {
-          const logoUrl = await getTeamLogo(team.id);
-          if (logoUrl) {
-            logoCache.set(name, logoUrl);
-            setLogo(logoUrl);
-            return;
-          }
+        const res = await fetch(`/api/team-logo?name=${encodeURIComponent(name)}`);
+        if (!res.ok) throw new Error('Failed to fetch');
+        const data = await res.json();
+        if (data && data.logo) {
+          logoCache.set(name, data.logo);
+          setLogo(data.logo);
+          return;
         }
         logoCache.set(name, 'NOT_FOUND');
         setError(true);
       } catch (err) {
-        console.error("Error fetching team logo:", err);
         logoCache.set(name, 'NOT_FOUND');
         setError(true);
       }
@@ -369,7 +521,7 @@ function TeamLogo({ name, className = "w-8 h-8" }: { name: string, className?: s
   if (error || !logo || !name) {
     return (
       <div 
-        className={`${className} rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-[10px] font-bold text-slate-400 shadow-inner overflow-hidden`}
+        className={`${className} rounded-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 flex items-center justify-center text-[10px] font-bold text-slate-400 shadow-inner overflow-hidden`}
         title={name}
       >
         <span className="truncate px-1">{getInitials(name)}</span>
@@ -396,7 +548,7 @@ function OddsDisplay({ value }: { value: number }) {
     if (value > prevValue.current) {
       setFlashClass('bg-green-500/30 text-green-300');
     } else if (value < prevValue.current) {
-      setFlashClass('bg-red-500/30 text-red-300');
+      setFlashClass('bg-blue-400/30 text-red-300');
     }
     
     const timer = setTimeout(() => {
@@ -407,10 +559,10 @@ function OddsDisplay({ value }: { value: number }) {
     return () => clearTimeout(timer);
   }, [value]);
 
-  const baseColor = value < 0 ? 'text-red-500' : 'text-white';
+  const baseColor = value < 0 ? 'text-blue-500' : 'text-slate-800';
 
   return (
-    <span className={`font-mono font-bold text-base px-1.5 py-0.5 rounded transition-all duration-300 inline-block ${flashClass || baseColor}`}>
+    <span className={` font-bold text-base px-1.5 py-0.5 rounded transition-all duration-300 inline-block ${flashClass || baseColor}`}>
       {value.toFixed(2)}
     </span>
   );
@@ -433,10 +585,10 @@ function Tooltip({ children, text, subtext }: { children: React.ReactNode, text:
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 5, scale: 0.95 }}
             transition={{ duration: 0.15 }}
-            className="absolute bottom-full mb-2 z-[100] px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg shadow-2xl pointer-events-none whitespace-nowrap text-center"
+            className="absolute bottom-full mb-2 z-[100] px-3 py-2 bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/20 rounded-lg shadow-2xl pointer-events-none whitespace-nowrap text-center"
           >
             <div className="text-[10px] font-bold text-yellow-500 uppercase tracking-wider mb-0.5">{text}</div>
-            {subtext && <div className="text-xs text-white font-bold">{subtext}</div>}
+            {subtext && <div className="text-xs text-slate-800 font-bold">{subtext}</div>}
             <div className="absolute top-full left-1/2 -translate-x-1/2 border-[6px] border-transparent border-t-slate-900"></div>
           </motion.div>
         )}
@@ -480,13 +632,111 @@ function LiveScoreDisplay({ score, className = "" }: { score: string | number, c
   );
 }
 
+function H2HComparisonChart({ stats, homeTeam, awayTeam }: { stats: any, homeTeam: string, awayTeam: string }) {
+  const data = [
+    { name: 'ครองบอล (%)', home: stats.possession[0], away: stats.possession[1] },
+    { name: 'โอกาสยิง', home: stats.shots[0], away: stats.shots[1] },
+    { name: 'เตะมุม', home: stats.corners[0], away: stats.corners[1] },
+  ];
+
+  return (
+    <div className="h-[250px] w-full mt-4">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart
+          data={data}
+          layout="vertical"
+          margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
+        >
+          <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+          <XAxis type="number" hide />
+          <YAxis 
+            dataKey="name" 
+            type="category" 
+            axisLine={false} 
+            tickLine={false}
+            tick={{ fill: '#64748b', fontSize: 10, fontWeight: 'bold' }}
+            width={80}
+          />
+          <RechartsTooltip 
+            cursor={{ fill: '#f1f5f9' }}
+            contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+          />
+          <Legend wrapperStyle={{ paddingTop: '10px', fontSize: '10px' }} />
+          <Bar dataKey="home" name={homeTeam} fill="#3b82f6" radius={[0, 4, 4, 0]} barSize={20} />
+          <Bar dataKey="away" name={awayTeam} fill="#10b981" radius={[0, 4, 4, 0]} barSize={20} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function HighlightsList({ match }: { match: Match }) {
+  const [highlights, setHighlights] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchHighlights = async () => {
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/match-media?eventId=${match.liveId || '12345'}`);
+        if (res.ok) {
+          const data = await res.json();
+          setHighlights(data?.media || []);
+        } else {
+          setHighlights([
+            { title: "ลูกยิงสุดสวย 1-0", time: "15", videoUrl: "#" },
+            { title: "จังหวะเซฟพรีเมียร์", time: "42", videoUrl: "#" },
+            { title: "ไฮไลท์ครึ่งแรก", time: "HT", videoUrl: "#" },
+          ]);
+        }
+      } catch (err) {
+        console.error("Error fetching highlights:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchHighlights();
+  }, [match.liveId]);
+
+  if (loading) {
+    return (
+      <div className="flex justify-center items-center h-20">
+        <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 gap-2">
+      {highlights.length === 0 ? (
+        <div className="text-center py-4 text-slate-400 text-xs">ไม่มีวิดีโอไฮไลท์ในขณะนี้</div>
+      ) : (
+        highlights.map((h, i) => (
+          <div key={i} className="flex items-center gap-3 p-2 bg-blue-50/50 rounded-lg border border-blue-100 hover:bg-blue-100/50 transition-colors cursor-pointer group">
+            <div className="w-12 h-12 bg-slate-200 rounded flex items-center justify-center relative overflow-hidden shrink-0">
+              <Play size={16} className="text-blue-500 z-10 group-hover:scale-125 transition-transform" />
+              <div className="absolute inset-0 bg-blue-500/5"></div>
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-bold text-slate-800 truncate">{h.title}</div>
+              <div className="text-[10px] text-slate-400">คลิกเพื่อรับชม • นาทีที่ {h.time}</div>
+            </div>
+            <ExternalLink size={14} className="text-slate-300 group-hover:text-blue-500 transition-colors" />
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
 function TickingMatchMinute({ minute, time, isLive }: { minute?: string | number, time: string, isLive?: boolean }) {
   if (!isLive || !minute || minute === 'LIVE') return null;
   
   const showMinuteMark = typeof minute === 'number' || /^\d+\+?$/.test(minute.toString());
 
   return (
-    <span className="text-red-500 font-black text-base animate-pulse ml-1">
+    <span className="text-blue-500 font-black text-base animate-pulse ml-1">
       {minute}
       {showMinuteMark && <span className="text-xs font-normal ml-0.5">'</span>}
     </span>
@@ -499,13 +749,66 @@ const getThaiDate = () => {
   return new Date(now.getTime() + (7 * 60 * 60 * 1000));
 };
 
+const getWeekOfMonth = (date: Date) => {
+  if (isNaN(date.getTime())) return 0;
+  const day = date.getDate();
+  return Math.ceil(day / 7);
+};
+
+const formatDateTH = (dateStr?: string) => {
+  if (!dateStr) return '';
+  // Handle YYYY-MM-DD
+  if (dateStr.includes('-')) {
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      const [y, m, d] = parts;
+      return `${d}/${m}/${y}`;
+    }
+  }
+  // Handle YYYYMMDD
+  if (dateStr.length === 8 && !isNaN(Number(dateStr))) {
+    const y = dateStr.substring(0, 4);
+    const m = dateStr.substring(4, 6);
+    const d = dateStr.substring(6, 8);
+    return `${d}/${m}/${y}`;
+  }
+  return dateStr;
+};
+
+const parseMatchDate = (dateStr?: string) => {
+  if (!dateStr) return new Date(NaN);
+  if (dateStr.includes('-')) return new Date(dateStr);
+  if (dateStr.length === 8) {
+    const y = dateStr.substring(0, 4);
+    const m = dateStr.substring(4, 6);
+    const d = dateStr.substring(6, 8);
+    return new Date(`${y}-${m}-${d}`);
+  }
+  return new Date(dateStr);
+};
+
+export const calculateEuroOdds = (malayOdds: number) => {
+  if (malayOdds === 0) return 1;
+  return malayOdds > 0 ? 1 + malayOdds : 1 + (1 / Math.abs(malayOdds));
+};
+
 export default function App() {
   const [leagues, setLeagues] = useState<any[]>([]);
   const [standings, setStandings] = useState<any[]>([]);
+  const [activeSport, setActiveSport] = useState('football');
+
+  const topLeaguesList = [
+    { name: 'Ligue 1', id: 'fra.1', count: 12 },
+    { name: 'K League 2', id: 'kor.2', count: 4 },
+    { name: 'Chinese Super', id: 'chn.1', count: 8 },
+    { name: 'Premier League', id: 'eng.1', count: 10 },
+    { name: 'La Liga', id: 'esp.1', count: 6 },
+  ];
+
   const [selectedMatch, setSelectedMatch] = useState<any | null>(null);
   const [selectedTeam, setSelectedTeam] = useState<string | null>(null);
   const [selectedLeagueForStandings, setSelectedLeagueForStandings] = useState<any | null>({ name: 'English Premier League', id: 'eng.1' });
-  const [activeView, setActiveView] = useState<'main' | 'leagues' | 'standings' | 'matchDetail'>('main');
+  const [activeView, setActiveView] = useState<'main' | 'leagues' | 'standings' | 'matchDetail' | 'workspace'>('main');
   const [bets, setBets] = useState<SelectedBet[]>([]);
   const [betHistory, setBetHistory] = useState<any[]>([]);
   const [isSlipOpen, setIsSlipOpen] = useState(false);
@@ -520,15 +823,367 @@ export default function App() {
   const [dateFilter, setDateFilter] = useState<string>('today');
   const [isLeaguePopupOpen, setIsLeaguePopupOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  
+  const [googleToken, setGoogleToken] = useState<string | null>(null);
+  const [isWorkspaceInitialized, setIsWorkspaceInitialized] = useState(false);
+
+  const initGoogleAuth = (callback?: (token: string) => void) => {
+    if (!(window as any).google) {
+      toast.error("Google library not loaded. Please wait.");
+      return;
+    }
+
+    const client = (window as any).google.accounts.oauth2.initTokenClient({
+      client_id: '284159224380-q5n3k6p5i7k2m5p3n7l5p4n5l5p4n5l5.apps.googleusercontent.com',
+      scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/documents https://www.googleapis.com/auth/presentations https://www.googleapis.com/auth/contacts.readonly',
+      callback: (response: any) => {
+        if (response.error) {
+          toast.error(`Authentication failed: ${response.error}`);
+          return;
+        }
+        setGoogleToken(response.access_token);
+        setIsWorkspaceInitialized(true);
+        if (callback) callback(response.access_token);
+        toast.success("Google Workspace Connected!");
+      },
+    });
+    client.requestAccessToken();
+  };
+
+  const callGoogleApi = async (endpoint: string, method: string = 'GET', body?: any, tokenOverride?: string) => {
+    const token = tokenOverride || googleToken;
+    if (!token) {
+      initGoogleAuth((newToken) => callGoogleApi(endpoint, method, body, newToken));
+      return;
+    }
+
+    try {
+      const response = await fetch(`https://www.googleapis.com/${endpoint}`, {
+        method,
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      
+      if (response.status === 401) {
+        setGoogleToken(null);
+        initGoogleAuth((newToken) => callGoogleApi(endpoint, method, body, newToken));
+        return;
+      }
+
+      return await response.json();
+    } catch (e) {
+      console.error("Google API error:", e);
+      toast.error("Failed to call Google API");
+    }
+  };
+
+  const exportHistoryToSheets = async () => {
+    toast.loading("กำลังส่งข้อมูลไปยัง Google Sheets...", { id: 'sheets-export' });
+    
+    // 1. Create a new Spreadsheet
+    const sheet = await callGoogleApi('sheets/v4/spreadsheets', 'POST', {
+      properties: { title: `Football Betting History - ${new Date().toLocaleDateString()}` }
+    });
+
+    if (!sheet || !sheet.spreadsheetId) {
+      toast.dismiss('sheets-export');
+      return;
+    }
+
+    const spreadsheetId = sheet.spreadsheetId;
+
+    // 2. Add header and data
+    const values = [
+      ['Date', 'Match', 'Selection', 'Stake', 'Odds', 'Potential Win', 'Status'],
+      ...betHistory.map(h => [
+        h.date,
+        h.bets.map((b: any) => `${b.match.home} vs ${b.match.away}`).join(', '),
+        h.bets.map((b: any) => `${b.selection} (@${b.odds})`).join(', '),
+        h.stake,
+        h.totalOdds,
+        h.potentialWin,
+        h.status || 'pending'
+      ])
+    ];
+
+    await callGoogleApi(`sheets/v4/spreadsheets/${spreadsheetId}/values/Sheet1!A1:append?valueInputOption=RAW`, 'POST', {
+      values
+    });
+
+    toast.success("ส่งข้อมูลไปยัง Google Sheets เรียบร้อยแล้ว!", { 
+      id: 'sheets-export',
+      description: `สร้างไฟล์ชื่อ: ${sheet.properties.title}` 
+    });
+    window.open(`https://docs.google.com/spreadsheets/d/${spreadsheetId}`, '_blank');
+  };
+
+  const addMatchToCalendar = async (match: Match) => {
+    toast.loading("กำลังเพิ่มนัดแข่งลงใน Google Calendar...", { id: 'calendar-add' });
+    
+    const startTime = new Date();
+    const [hours, minutes] = match.time.split(':').map(Number);
+    startTime.setHours(hours, minutes, 0, 0);
+
+    const endTime = new Date(startTime);
+    endTime.setHours(endTime.getHours() + 2);
+
+    const event = {
+      summary: `⚽️ ${match.home} vs ${match.away}`,
+      description: `เชียร์บอลคู่เด็ด: ${match.home} vs ${match.away}\nรายการ: ${match.leagueName}\nราคา HDP: ${match.hdp}\nดูผ่าน retroBET App`,
+      start: { dateTime: startTime.toISOString() },
+      end: { dateTime: endTime.toISOString() },
+      reminders: { useDefault: true }
+    };
+
+    const res = await callGoogleApi('calendar/v3/calendars/primary/events', 'POST', event);
+
+    if (res && res.id) {
+      toast.success("เพิ่มลงในปฏิทินเรียบร้อย!", { id: 'calendar-add' });
+    } else {
+      toast.dismiss('calendar-add');
+    }
+  };
+
+  const addMatchToTasks = async (match: Match) => {
+    toast.loading("กำลังเพิ่มงานลงใน Google Tasks...", { id: 'tasks-add' });
+    
+    const task = {
+      title: `เชียร์บอล: ${match.home} vs ${match.away}`,
+      notes: `รายการ: ${match.leagueName}\nเวลา: ${match.time}\nราคา: ${match.hdp}`,
+      due: new Date().toISOString()
+    };
+
+    const res = await callGoogleApi('tasks/v1/lists/@default/tasks', 'POST', task);
+
+    if (res && res.id) {
+      toast.success("เพิ่มลงใน Google Tasks เรียบร้อย!", { id: 'tasks-add' });
+    } else {
+      toast.dismiss('tasks-add');
+    }
+  };
+
+  const sendBetReceiptEmail = async (bet: BetHistoryItem) => {
+    toast.loading("กำลังส่งอีเมลใบเสร็จ...", { id: 'email-send' });
+    
+    const subject = `[retroBET] รายงานผลการเดิมพัน - ${bet.date}`;
+    const body = `
+      เรียน คุณลูกค้า,
+      
+      นี่คือสรุปรายงานการเดิมพันของคุณ:
+      วันที่: ${bet.date}
+      รายการ: ${bet.bets.map(b => `${b.match.home} vs ${b.match.away} (${b.selection})`).join(', ')}
+      ยอดเดิมพัน: ${bet.stake} บาท
+      อัตราต่อรองรวม: ${bet.totalOdds}
+      กำไรที่คาดได้รับ: ${bet.potentialWin} บาท
+      สถานะ: ${bet.status || 'รอผล'}
+      
+      ขอบคุณที่ใช้บริการ retroBET!
+    `;
+
+    const encodedEmail = btoa(
+      `To: me\r\n` +
+      `Subject: ${subject}\r\n\r\n` +
+      `${body}`
+    ).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+    const res = await callGoogleApi('gmail/v1/users/me/messages/send', 'POST', {
+      raw: encodedEmail
+    });
+
+    if (res && res.id) {
+      toast.success("ส่งอีเมลใบเสร็จเรียบร้อยแล้ว!", { id: 'email-send' });
+    } else {
+      toast.dismiss('email-send');
+    }
+  };
+
+  const exportMatchToDocs = async (match: Match) => {
+    toast.loading("กำลังสร้างเอกสารรายงานใน Google Docs...", { id: 'docs-export' });
+    
+    // 1. Create a new Document
+    const doc = await callGoogleApi('docs/v1/documents', 'POST', {
+      title: `Match Report: ${match.home} vs ${match.away}`
+    });
+
+    if (!doc || !doc.documentId) {
+      toast.dismiss('docs-export');
+      return;
+    }
+
+    const documentId = doc.documentId;
+
+    // 2. Insert content
+    const requests = [
+      {
+        insertText: {
+          location: { index: 1 },
+          text: `Match Analysis Report\n\n${match.home} vs ${match.away}\nLeague: ${match.leagueName}\nTime: ${match.time}\n\nPrediction: ${match.prediction || 'N/A'}\nTip: ${match.tip || 'N/A'}\n\nGenerated by retroBET App\n`
+        }
+      },
+      {
+        updateTextStyle: {
+          range: { startIndex: 1, endIndex: 22 },
+          textStyle: { bold: true, fontSize: { magnitude: 18, unit: 'PT' } },
+          fields: 'bold,fontSize'
+        }
+      }
+    ];
+
+    await callGoogleApi(`docs/v1/documents/${documentId}:batchUpdate`, 'POST', { requests });
+
+    toast.success("สร้างเอกสาร Google Docs เรียบร้อยแล้ว!", { 
+      id: 'docs-export',
+      description: `ชื่อไฟล์: ${doc.title}` 
+    });
+    window.open(`https://docs.google.com/document/d/${documentId}`, '_blank');
+  };
+
+  const [favoriteLeague, setFavoriteLeague] = useState<{ id: string, name: string }>(() => {
+    try {
+      const saved = localStorage.getItem('retro_favorite_league');
+      return saved ? JSON.parse(saved) : { id: 'eng.1', name: 'English Premier League' };
+    } catch {
+      return { id: 'eng.1', name: 'English Premier League' };
+    }
+  });
+  const [favoriteStandings, setFavoriteStandings] = useState<any[]>([]);
+  const [loadingFavoriteStandings, setLoadingFavoriteStandings] = useState(false);
+
+  const [searchHistory, setSearchHistory] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('retro_search_history');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('retro_favorite_league', JSON.stringify(favoriteLeague));
+    } catch {}
+  }, [favoriteLeague]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('retro_search_history', JSON.stringify(searchHistory));
+    } catch {}
+  }, [searchHistory]);
+
+  const addSearchHistory = (term: string) => {
+    if (!term || !term.trim()) return;
+    const cleanTerm = term.trim();
+    setSearchHistory(prev => {
+      const filtered = prev.filter(item => item.toLowerCase() !== cleanTerm.toLowerCase());
+      return [cleanTerm, ...filtered].slice(0, 8);
+    });
+  };
+
+  useEffect(() => {
+    const fetchFavStandings = async () => {
+      setLoadingFavoriteStandings(true);
+      try {
+        const data = await getSoccerLeagueStandings(favoriteLeague.id);
+        if (data && data.table) {
+          setFavoriteStandings(data.table);
+        } else if (data && Array.isArray(data)) {
+          setFavoriteStandings(data);
+        } else {
+          setFavoriteStandings([]);
+        }
+      } catch (e) {
+        console.error("Failed to fetch favorite standings", e);
+      } finally {
+        setLoadingFavoriteStandings(false);
+      }
+    };
+    fetchFavStandings();
+  }, [favoriteLeague]);
   const [sortBy, setSortBy] = useState<'time' | 'league' | 'odds'>('time');
   const [selectedMatchDetails, setSelectedMatchDetails] = useState<Match | null>(null);
+  const [lang, setLang] = useState<'th' | 'en'>('th');
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    const saved = localStorage.getItem('favorites');
+    return saved ? JSON.parse(saved) : [];
+  });
+  const favoritesRef = useRef(favorites);
+
+  useEffect(() => {
+    favoritesRef.current = favorites;
+    localStorage.setItem('favorites', JSON.stringify(favorites));
+  }, [favorites]);
+
+  const toggleFavorite = (teamName: string) => {
+    setFavorites(prev => {
+      const next = prev.includes(teamName) 
+        ? prev.filter(t => t !== teamName) 
+        : [...prev, teamName];
+      return next;
+    });
+    toast.success(favorites.includes(teamName) ? `เลิกติดตาม ${teamName}` : `ติดตาม ${teamName} แล้ว`);
+  };
+  const t = (key: keyof typeof TRANSLATIONS['th']) => (TRANSLATIONS[lang] as any)[key] || key;
+
+  useEffect(() => {
+    // Real-time match status notifications for betslip
+    const checkMatchStatuses = () => {
+      if (bets.length === 0) return;
+      
+      bets.forEach(bet => {
+        let foundMatch: any = null;
+        leagues.forEach(league => {
+          const match = league.matches.find((m: any) => m.id === bet.matchId);
+          if (match) foundMatch = match;
+        });
+
+        if (foundMatch) {
+          const htKey = `${foundMatch.id}-ht`;
+          const ftKey = `${foundMatch.id}-ft`;
+          
+          if (foundMatch.isFinished && !notifiedMatches.has(ftKey)) {
+            toast.success(`จบเกมแล้ว! (FT)`, {
+              description: `${foundMatch.home} ${foundMatch.score} ${foundMatch.away} - บิลของคุณทำการสรุปผลแล้ว`,
+              duration: 8000
+            });
+            setNotifiedMatches(prev => new Set(prev).add(ftKey));
+          } else if (foundMatch.isLive && foundMatch.minute === 'HT' && !notifiedMatches.has(htKey)) {
+            toast.info(`พักครึ่งเวลา (HT)`, {
+              description: `${foundMatch.home} ${foundMatch.score} ${foundMatch.away} - กำลังพักครึ่ง`,
+              duration: 6000
+            });
+            setNotifiedMatches(prev => new Set(prev).add(htKey));
+          }
+        }
+      });
+    };
+
+    const interval = setInterval(checkMatchStatuses, 15000);
+    return () => clearInterval(interval);
+  }, [bets, leagues, notifiedMatches]);
+
+  const sidebarItems = [
+    { id: 'all', label: t('allSports'), icon: <Trophy size={16} /> },
+    { id: 'football', label: `${t('football')} (LIVE)`, icon: <Activity size={16} />, active: true },
+    { id: 'workspace', label: 'Google Tools', icon: <Globe size={16} /> },
+    { id: 'basketball', label: t('basketball'), icon: <Dices size={16} /> },
+    { id: 'tennis', label: t('tennis'), icon: <Flame size={16} /> },
+    { id: 'esports', label: t('esports'), icon: <LayoutDashboard size={16} /> },
+  ];
+
+  const [showQuickBet, setShowQuickBet] = useState(false);
+  const [pendingBet, setPendingBet] = useState<SelectedBet | null>(null);
+  const [historySearch, setHistorySearch] = useState("");
+  const [subscribedMatches, setSubscribedMatches] = useState<Set<string>>(new Set());
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [currentView, setCurrentView] = useState<'main' | 'admin'>('main');
   const [showTopUpModal, setShowTopUpModal] = useState(false);
   const [showFishPrawnCrab, setShowFishPrawnCrab] = useState(false);
-
   const [lastUpdated, setLastUpdated] = useState<string>(() => {
     const thaiNow = getThaiDate();
     return thaiNow.getUTCHours().toString().padStart(2, '0') + ':' + 
@@ -607,7 +1262,10 @@ export default function App() {
     return 'pending';
   };
 
-  // Filter leagues and matches based on selected filters
+  // Deduplication: Track matches globally across providers
+  const uniqueMatchKeys = new Set<string>();
+  let globalMatchCount = 0;
+
   const filteredLeagues = leagues.map(league => {
     // League Filter Logic
     if (leagueFilter !== "ทั้งหมด" && league.name !== leagueFilter) {
@@ -615,6 +1273,17 @@ export default function App() {
     }
 
     const filteredMatches = league.matches.filter(match => {
+      // Robust Deduplication: Normalize names and check for existing pairs
+      const homeNorm = match.home.toLowerCase().replace(/fc|united|utd|town|city/g, '').trim();
+      const awayNorm = match.away.toLowerCase().replace(/fc|united|utd|town|city/g, '').trim();
+      const matchKey = `${homeNorm}-${awayNorm}`;
+      
+      if (uniqueMatchKeys.has(matchKey)) {
+        return false;
+      }
+      uniqueMatchKeys.add(matchKey);
+      globalMatchCount++;
+
       // Search Query Logic
       if (searchQuery && !match.home.toLowerCase().includes(searchQuery.toLowerCase()) && !match.away.toLowerCase().includes(searchQuery.toLowerCase())) {
         return false;
@@ -645,6 +1314,11 @@ export default function App() {
   const sortedLeagues = [...filteredLeagues].map(league => ({
     ...league,
     matches: [...league.matches].sort((a, b) => {
+      if (matchFilter === 'upcoming') {
+        const dateA = a.date || '';
+        const dateB = b.date || '';
+        if (dateA !== dateB) return dateA.localeCompare(dateB);
+      }
       if (a.isLive && !b.isLive) return -1;
       if (!a.isLive && b.isLive) return 1;
       return a.time.localeCompare(b.time);
@@ -665,6 +1339,11 @@ export default function App() {
       league.matches.sort((a, b) => Math.max(a.homeOdds, a.awayOdds) - Math.max(b.homeOdds, b.awayOdds));
     });
   }
+
+  const liveMatches = useMemo(() => {
+    const all = leagues.flatMap(l => l.matches.map(m => ({ ...m, leagueName: l.name, leagueLogo: l.logo })));
+    return all.filter(m => m.isLive);
+  }, [leagues]);
 
   useEffect(() => {
     const fetchStandings = async () => {
@@ -763,6 +1442,17 @@ export default function App() {
                       goalIndex++;
                     }
                 }
+
+                // Match started notification for favorites
+                if (update && update.isLive && !match.isLive) {
+                  if (favoritesRef.current.includes(match.home) || favoritesRef.current.includes(match.away)) {
+                    toast.success(`คู่เด็ดกำลังแข่ง! ${match.home} vs ${match.away}`, {
+                      description: `ทีมโปรดของคุณเริ่มการแข่งขันแล้วใน ${league.name}`,
+                      duration: 8000,
+                      icon: "🔥"
+                    });
+                  }
+                }
               });
             });
 
@@ -856,7 +1546,7 @@ export default function App() {
       return;
     }
 
-    const finishedMatchesInBets: { match: Match, betItem: any, result: 'win' | 'loss' | 'pending' }[] = [];
+    const finishedMatchesInBets: { match: Match, betItem: any, result: 'win' | 'loss' | 'pending', type: 'HT' | 'FT' }[] = [];
     
     setBetHistory(prevHistory => {
       let historyChanged = false;
@@ -876,19 +1566,31 @@ export default function App() {
               }
             }
             
-            if (matchInLeagues && matchInLeagues.isFinished) {
+            if (matchInLeagues && (matchInLeagues.isFinished || (matchInLeagues.score && matchInLeagues.time === 'HT'))) {
+              const isHT = matchInLeagues.time === 'HT' && !matchInLeagues.isFinished;
               const result = calculateBetResult(bet, matchInLeagues.score || '');
-              if (result === 'loss') anyLoss = true;
-              if (result !== 'win') allWin = false;
               
-              if (!notifiedRef.current.has(matchInLeagues.id)) {
+              if (matchInLeagues.isFinished) {
+                if (result === 'loss') anyLoss = true;
+                if (result !== 'win') allWin = false;
+              } else {
+                allFinished = false;
+                allWin = false;
+              }
+              
+              const notificationKey = `${matchInLeagues.id}-${isHT ? 'HT' : 'FT'}`;
+              if (!notifiedRef.current.has(notificationKey)) {
                 // Only notify if it's a match from today
                 const isToday = !matchInLeagues.date || matchInLeagues.date === todayStr;
                 if (isToday) {
-                  finishedMatchesInBets.push({ match: matchInLeagues, betItem: item, result });
+                  finishedMatchesInBets.push({ 
+                    match: matchInLeagues, 
+                    betItem: item, 
+                    result, 
+                    type: isHT ? 'HT' : 'FT' 
+                  });
                 }
-                // Mark as notified regardless to prevent future notifications for this match
-                notifiedRef.current.add(matchInLeagues.id);
+                notifiedRef.current.add(notificationKey);
               }
             } else {
               allFinished = false;
@@ -910,18 +1612,20 @@ export default function App() {
 
     if (finishedMatchesInBets.length > 0) {
       // Defer and space out notifications to avoid "leaky" behavior
-      finishedMatchesInBets.forEach(({ match, betItem, result }, index) => {
+      finishedMatchesInBets.forEach(({ match, betItem, result, type }, index) => {
         setTimeout(() => {
-          setHasNewFinishedBets(true);
-          const resultText = result === 'win' ? 'คุณชนะ!' : result === 'loss' ? 'คุณแพ้' : 'เสมอ/รอผล';
-          const detailText = result === 'win' ? `โอกาสชนะ: ${betItem.potentialWin} ฿` : `เสียเดิมพัน: ${betItem.stake} ฿`;
+          if (type === 'FT') setHasNewFinishedBets(true);
+          
+          const title = type === 'HT' ? 'จบครึ่งแรก (Halftime)!' : 'จบเกม (Final Score)!';
+          const resultText = type === 'HT' ? 'อัพเดตสกอร์ครึ่งแรก' : (result === 'win' ? 'คุณชนะ!' : result === 'loss' ? 'คุณแพ้' : 'เสมอ/รอผล');
+          const detailText = type === 'HT' ? 'กำลังดำเนินการ...' : (result === 'win' ? `โอกาสชนะ: ${betItem.potentialWin} ฿` : `เสียเดิมพัน: ${betItem.stake} ฿`);
 
-          toast(`${resultText} การแข่งขันจบแล้ว!`, {
+          toast(`${title} ${resultText}`, {
             description: `${match.home} ${match.score} ${match.away} | ${detailText}`,
-            icon: result === 'win' ? "💰" : result === 'loss' ? "❌" : "🔔",
+            icon: type === 'HT' ? "⏰" : (result === 'win' ? "💰" : result === 'loss' ? "❌" : "🔔"),
             duration: 7000,
             action: {
-              label: 'ดูประวัติ',
+              label: 'ดูรายละเอียด',
               onClick: () => setActiveTab('history')
             }
           });
@@ -932,23 +1636,42 @@ export default function App() {
   }, [leagues, todayStr, isReadyToNotify]);
 
   const handleBetClick = (match: Match, type: BetType, odds: number, selection: string, market: string) => {
+    const bet: SelectedBet = { matchId: match.id, match, type, odds, selection, market };
+    setPendingBet(bet);
+    setShowQuickBet(true);
+  };
+
+  const confirmQuickBet = (stakeAmount: string) => {
+    if (!pendingBet) return;
+    
     setBets(prev => {
-      // Check if this exact bet is already selected (to toggle off)
-      const isExactSameBet = prev.find(b => b.matchId === match.id && b.type === type);
-      if (isExactSameBet) {
-        return prev.filter(b => !(b.matchId === match.id && b.type === type));
-      }
-      
-      // Remove any existing bet for this SAME match (Home vs Away on same Date)
-      // This enforces "1 match, 1 bet" rule across all price rows
+      // Remove any existing bet for this SAME match
       const filtered = prev.filter(b => 
-        !(b.match.home === match.home && 
-          b.match.away === match.away && 
-          b.match.date === match.date)
+        !(b.match.home === pendingBet.match.home && 
+          b.match.away === pendingBet.match.away && 
+          b.match.date === pendingBet.match.date)
       );
       
-      // Add new bet
-      return [...filtered, { matchId: match.id, match, type, odds, selection, market }];
+      return [...filtered, pendingBet];
+    });
+    
+    setStake(stakeAmount);
+    setShowQuickBet(false);
+    setPendingBet(null);
+    toast.success(lang === 'th' ? 'เพิ่มเดิมพันเรียบร้อยแล้ว' : 'Bet added to slip');
+  };
+
+  const toggleSubscription = (matchId: string) => {
+    setSubscribedMatches(prev => {
+      const next = new Set(prev);
+      if (next.has(matchId)) {
+        next.delete(matchId);
+        toast.info(lang === 'th' ? 'ยกเลิกการแจ้งเตือนแล้ว' : 'Unsubscribed from match');
+      } else {
+        next.add(matchId);
+        toast.success(lang === 'th' ? 'ตั้งค่าการแจ้งเตือนแล้ว' : 'Subscribed to match notifications');
+      }
+      return next;
     });
   };
 
@@ -964,17 +1687,11 @@ export default function App() {
     return bets.some(b => b.matchId === matchId && b.type === type);
   };
 
-  const calculateEuroOdds = (malayOdds: number) => {
-    if (malayOdds === 0) return 1;
-    return malayOdds > 0 ? 1 + malayOdds : 1 + (1 / Math.abs(malayOdds));
-  };
-
-  const isParlay = bets.length > 1;
-  const totalOdds = isParlay ? bets.reduce((acc, bet) => acc * calculateEuroOdds(bet.odds), 1).toFixed(2) : (bets.length === 1 ? calculateEuroOdds(bets[0].odds).toFixed(2) : "0.00");
+  const totalOdds = (bets.length > 1) ? bets.reduce((acc, bet) => acc * calculateEuroOdds(bet.odds), 1).toFixed(2) : (bets.length === 1 ? calculateEuroOdds(bets[0].odds).toFixed(2) : "0.00");
   const getPotentialWin = () => {
     const s = parseFloat(stake || "0");
     if (isNaN(s) || s <= 0) return "0.00";
-    if (!isParlay && bets.length === 1) {
+    if (!(bets.length > 1) && bets.length === 1) {
       const odd = bets[0].odds;
       if (odd > 0) return (s * (1 + odd)).toFixed(2);
       return (s + (s * Math.abs(odd))).toFixed(2); // Wait, if odd < 0, payout is Stake + Risk? 
@@ -1003,11 +1720,141 @@ export default function App() {
     }
   };
 
+  const renderWorkspaceView = () => (
+    <div className="space-y-6 max-w-4xl mx-auto p-4 md:p-8">
+      <div className="flex items-center gap-3 mb-6">
+        <div className="p-3 bg-blue-600 rounded-xl text-white shadow-xl rotate-3">
+          <Globe size={28} />
+        </div>
+        <div>
+          <h2 className="text-2xl font-bold text-slate-800 tracking-tight">Google Workspace Tools</h2>
+          <p className="text-xs text-slate-500 font-medium">เชื่อมต่อ retroBET กับชุดเครื่องมือระดับโลกของ Google</p>
+        </div>
+      </div>
+
+      {!isWorkspaceInitialized ? (
+        <div className="bg-white rounded-3xl border border-blue-500/10 p-12 text-center shadow-sm relative overflow-hidden group">
+          <div className="absolute top-0 right-0 -mr-8 -mt-8 w-32 h-32 bg-blue-500/5 rounded-full blur-3xl group-hover:bg-blue-500/10 transition-all duration-700"></div>
+          <div className="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-6 relative">
+            <Shield size={40} className="text-blue-500" />
+            <div className="absolute inset-0 bg-blue-500/10 rounded-full animate-ping"></div>
+          </div>
+          <h3 className="text-xl font-bold text-slate-800 mb-3">ยกระดับการใช้งานด้วย Google Workspace</h3>
+          <p className="text-sm text-slate-500 mb-8 max-w-md mx-auto leading-relaxed">
+            เชื่อมต่อบัญชี Google ของคุณเพื่อปลดล็อกฟีเจอร์อัจฉริยะ: ส่งออกสเปรดชีต, ตั้งเตือนปฏิทิน, ส่งใบเสร็จผ่าน Gmail และจัดการงานผ่าน Google Tasks
+          </p>
+          <button 
+            onClick={() => initGoogleAuth()}
+            className="px-8 py-4 bg-blue-600 text-white rounded-2xl font-bold hover:bg-blue-700 transition-all shadow-xl hover:shadow-blue-500/25 active:scale-95 flex items-center gap-3 mx-auto"
+          >
+            <LogIn size={20} />
+            เชื่อมต่อ Google Account
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Sheets Export */}
+          <div className="bg-white rounded-3xl border border-emerald-500/10 p-6 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all group">
+            <div className="flex items-start justify-between mb-6">
+              <div className="p-3 bg-emerald-50 rounded-xl text-emerald-600 group-hover:bg-emerald-500 group-hover:text-white transition-all shadow-sm">
+                <FileSpreadsheet size={24} />
+              </div>
+              <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-600 px-3 py-1 rounded-full text-[10px] font-bold">
+                <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></div>
+                เชื่อมต่อแล้ว
+              </div>
+            </div>
+            <h4 className="font-bold text-slate-800 text-lg mb-2">Google Sheets</h4>
+            <p className="text-sm text-slate-500 mb-6 leading-relaxed">บันทึกประวัติการเดิมพันและสถิติส่วนตัวลงในสเปรดชีตอัตโนมัติ เพื่อการวิเคราะห์ผลกำไรที่แม่นยำ</p>
+            <button 
+              onClick={exportHistoryToSheets}
+              className="w-full py-3 bg-emerald-500 text-white rounded-xl text-sm font-bold hover:bg-emerald-600 transition-all shadow-lg shadow-emerald-500/20 active:scale-95"
+            >
+              สร้างรายงานประวัติการเล่น
+            </button>
+          </div>
+
+          {/* Calendar Sync */}
+          <div className="bg-white rounded-3xl border border-blue-500/10 p-6 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all group">
+            <div className="flex items-start justify-between mb-6">
+              <div className="p-3 bg-blue-50 rounded-xl text-blue-600 group-hover:bg-blue-500 group-hover:text-white transition-all shadow-sm">
+                <CalendarDays size={24} />
+              </div>
+              <div className="flex items-center gap-1.5 bg-blue-50 text-blue-600 px-3 py-1 rounded-full text-[10px] font-bold">
+                <div className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse"></div>
+                เชื่อมต่อแล้ว
+              </div>
+            </div>
+            <h4 className="font-bold text-slate-800 text-lg mb-2">Google Calendar</h4>
+            <p className="text-sm text-slate-500 mb-6 leading-relaxed">ซิงค์นัดแข่งที่คุณสนใจเข้ากับปฏิทินส่วนตัว พร้อมระบบแจ้งเตือนก่อนเริ่มการแข่งขัน เพื่อไม่ให้พลาดทุกนัดสำคัญ</p>
+            <button 
+              onClick={() => setActiveView('main')}
+              className="w-full py-3 bg-blue-500 text-white rounded-xl text-sm font-bold hover:bg-blue-600 transition-all shadow-lg shadow-blue-500/20 active:scale-95"
+            >
+              ไปเลือกคู่บอลที่หน้าหลัก
+            </button>
+          </div>
+
+          {/* Gmail Reports */}
+          <div className="bg-white rounded-3xl border border-red-500/10 p-6 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all group">
+            <div className="flex items-start justify-between mb-6">
+              <div className="p-3 bg-red-50 rounded-xl text-red-600 group-hover:bg-red-500 group-hover:text-white transition-all shadow-sm">
+                <Mail size={24} />
+              </div>
+              <div className="flex items-center gap-1.5 bg-red-50 text-red-600 px-3 py-1 rounded-full text-[10px] font-bold">
+                <div className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse"></div>
+                เชื่อมต่อแล้ว
+              </div>
+            </div>
+            <h4 className="font-bold text-slate-800 text-lg mb-2">Gmail Integration</h4>
+            <p className="text-sm text-slate-500 mb-6 leading-relaxed">รับใบเสร็จยืนยันการเดิมพันและสรุปผลรายวันผ่านอีเมล เพื่อเก็บเป็นหลักฐานและตรวจสอบย้อนหลังได้ทุกเมื่อ</p>
+            <button 
+              onClick={() => setActiveTab('history')}
+              className="w-full py-3 bg-red-500 text-white rounded-xl text-sm font-bold hover:bg-red-600 transition-all shadow-lg shadow-red-500/20 active:scale-95"
+            >
+              เลือกบิลจากประวัติเพื่อส่งเมล
+            </button>
+          </div>
+
+          {/* Google Tasks */}
+          <div className="bg-white rounded-3xl border border-sky-500/10 p-6 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all group">
+            <div className="flex items-start justify-between mb-6">
+              <div className="p-3 bg-sky-50 rounded-xl text-sky-600 group-hover:bg-sky-500 group-hover:text-white transition-all shadow-sm">
+                <ClipboardList size={24} />
+              </div>
+              <div className="flex items-center gap-1.5 bg-sky-50 text-sky-600 px-3 py-1 rounded-full text-[10px] font-bold">
+                <div className="w-1.5 h-1.5 bg-sky-500 rounded-full animate-pulse"></div>
+                เชื่อมต่อแล้ว
+              </div>
+            </div>
+            <h4 className="font-bold text-slate-800 text-lg mb-2">Google Tasks</h4>
+            <p className="text-sm text-slate-500 mb-6 leading-relaxed">เพิ่มรายการตรวจสอบผลบอลหรือแผนการเดินเงินลงใน Google Tasks เพื่อช่วยให้คุณมีวินัยในการเล่นมากขึ้น</p>
+            <button 
+              onClick={() => setActiveView('main')}
+              className="w-full py-3 bg-sky-500 text-white rounded-xl text-sm font-bold hover:bg-sky-600 transition-all shadow-lg shadow-sky-500/20 active:scale-95"
+            >
+              สร้างรายการเตือนใน Tasks
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   const renderView = () => {
     switch (activeView) {
       case 'leagues': return <LeagueList onSelect={handleSelectLeagueForStandings} />;
       case 'standings': return <StandingsView standings={standings} leagueName={selectedLeagueForStandings?.name} />;
-      case 'matchDetail': return selectedMatch ? <MatchDetailView match={selectedMatch} onBack={() => setActiveView('main')} /> : null;
+      case 'matchDetail': return selectedMatch ? (
+        <MatchDetailView 
+          match={selectedMatch} 
+          onBack={() => setActiveView('main')} 
+          onAddToCalendar={isWorkspaceInitialized ? addMatchToCalendar : undefined}
+          onAddToTasks={isWorkspaceInitialized ? addMatchToTasks : undefined}
+          onExportToDocs={isWorkspaceInitialized ? exportMatchToDocs : undefined}
+        />
+      ) : null;
+      case 'workspace': return renderWorkspaceView();
       default: return null;
     }
   };
@@ -1017,6 +1864,20 @@ export default function App() {
       <Toaster position="top-right" richColors closeButton />
       <div className="scanlines"></div>
       
+      <AnimatePresence>
+        {showQuickBet && pendingBet && (
+          <QuickBetModal 
+            bet={pendingBet} 
+            lang={lang}
+            onConfirm={confirmQuickBet} 
+            onCancel={() => {
+              setShowQuickBet(false);
+              setPendingBet(null);
+            }} 
+          />
+        )}
+      </AnimatePresence>
+
       <AnimatePresence>
         {showFishPrawnCrab && (
           <FishPrawnCrabModal onClose={() => setShowFishPrawnCrab(false)} />
@@ -1037,74 +1898,102 @@ export default function App() {
           <MatchDetailsModal 
             match={selectedMatchDetails} 
             onClose={() => setSelectedMatchDetails(null)} 
+            favorites={favorites}
+            toggleFavorite={toggleFavorite}
           />
         )}
       </AnimatePresence>
 
       {/* Header */}
-      <header className="bg-slate-900 border-b border-slate-800 sticky top-0 z-40">
+      <header className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg/40 backdrop-blur-xl border-b border-blue-500/10 sticky top-0 z-40 shadow-sm shadow-blue-400/5">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-10 h-10 bg-red-600 rounded flex items-center justify-center transform -skew-x-12">
-              <span className="font-mono font-bold text-xl text-white italic">90s</span>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-gradient-to-br from-blue-400 to-blue-500 rounded-xl flex items-center justify-center shadow-lg shadow-blue-400/20">
+              <span className="font-bold text-xl text-white">UFA</span>
             </div>
-            <h1 className="text-2xl font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-red-500 to-yellow-500 italic">
-              RETRO<span className="text-white">BET</span>
+            <h1 className="text-2xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-slate-900 to-slate-600">
+              UFABET<span className="text-blue-500 font-medium">2027</span>
             </h1>
           </div>
           
-          <div className="hidden md:flex items-center gap-4 text-sm font-mono text-slate-400">
-            <button 
-              onClick={() => setShowFishPrawnCrab(true)}
-              className="flex items-center gap-2 px-3 py-1.5 bg-gradient-to-r from-yellow-600 to-red-600 text-white rounded-lg font-bold text-xs hover:from-yellow-500 hover:to-red-500 transition-all shadow-[0_0_15px_rgba(234,179,8,0.3)] animate-pulse border border-yellow-500/30"
-            >
-              <Dices size={16} />
-              เกมพื้นบ้าน น้ำเต้าปูปลา
-            </button>
-            
+          <div className="hidden md:flex items-center gap-6">
+            {/* Language Toggle */}
+            <div className="flex items-center bg-slate-100 p-1 rounded-full border border-slate-200 shadow-inner">
+              <button 
+                onClick={() => setLang('th')}
+                className={`px-3 py-1 text-[10px] font-bold rounded-full transition-all duration-300 ${lang === 'th' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+              >
+                ภาษาไทย
+              </button>
+              <button 
+                onClick={() => setLang('en')}
+                className={`px-3 py-1 text-[10px] font-bold rounded-full transition-all duration-300 ${lang === 'en' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+              >
+                ENGLISH
+              </button>
+            </div>
+
+            <div className="flex items-center gap-4 text-sm text-slate-400">
+              <button 
+                onClick={() => setShowFishPrawnCrab(true)}
+                className="flex items-center gap-2 px-3 py-1.5 bg-gradient-to-r from-blue-500 to-blue-500 text-white rounded-lg font-bold text-xs hover:from-blue-400 hover:to-rose-400 transition-all shadow-[0_0_15px_rgba(59,130,246,0.3)] animate-pulse border border-blue-400/30"
+              >
+                <Dices size={16} />
+                {lang === 'th' ? 'เกมพื้นบ้าน' : 'Games'}
+              </button>
+            </div>
+          </div>
+          
+          <div className="flex items-center gap-4">
             {currentUser !== null ? (
               <>
-                <div className="flex items-center gap-2">
-                  <div className="px-3 py-1 bg-slate-800 rounded text-green-400 border border-slate-700 font-bold">เครดิต: {currentUser.credit.toLocaleString()} ฿</div>
+                <div className="hidden md:flex items-center gap-2">
+                  <div className="px-3 py-1 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded text-green-600 border border-blue-500/20 font-bold text-xs">{t('credit')}: {currentUser.credit.toLocaleString()} ฿</div>
                   <button 
                     onClick={() => setShowTopUpModal(true)}
-                    className="px-3 py-1 bg-green-600 text-white rounded font-bold text-xs hover:bg-green-700 transition-colors flex items-center gap-1"
+                    className="px-3 py-1 bg-green-600 text-white rounded font-bold text-xs hover:bg-green-700 transition-colors flex items-center gap-1 shadow-sm"
                   >
-                    <Plus size={14} /> เติมเงิน
+                    <Plus size={14} /> {lang === 'th' ? 'เติมเงิน' : 'Deposit'}
                   </button>
                 </div>
-                <div className="flex items-center gap-2 px-3 py-1 bg-slate-800 rounded border border-slate-700">
-                  <User size={16} className="text-slate-300" />
-                  <span className="text-slate-300 font-sans text-xs">{currentUser.phone}</span>
+                <div className="flex items-center gap-2 px-3 py-1 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded border border-blue-500/20">
+                  <User size={16} className="text-slate-400" />
+                  <span className="text-slate-600 font-sans text-xs font-bold">{currentUser.phone}</span>
                 </div>
                 {(currentUser.role === 'admin' || currentUser.role === 'super_admin' || currentUser.role === 'manager' || currentUser.role === 'staff') && (
-                  <button onClick={() => setCurrentView('admin')} className="px-3 py-1 bg-blue-600 text-white rounded font-bold text-xs hover:bg-blue-700">
-                    จัดการระบบ
+                  <button onClick={() => setCurrentView('admin')} className="px-3 py-1 bg-blue-600 text-white rounded font-bold text-xs hover:bg-blue-700 shadow-md">
+                    {lang === 'th' ? 'จัดการระบบ' : 'Admin'}
                   </button>
                 )}
-                <button onClick={() => setCurrentUser(null)} className="p-1.5 text-slate-400 hover:text-red-500 transition-colors" title="ออกจากระบบ">
+                <button onClick={() => setCurrentUser(null)} className="p-1.5 text-slate-400 hover:text-blue-500 transition-colors" title={lang === 'th' ? 'ออกจากระบบ' : 'Logout'}>
                   <LogOut size={16} />
                 </button>
               </>
             ) : (
-              <div className="flex items-center gap-2 font-sans">
-                <button onClick={() => { setAuthMode('login'); setShowAuthModal(true); }} className="px-4 py-1.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-colors font-bold text-xs">
-                  เข้าสู่ระบบ
+              <div className="flex items-center gap-2">
+                <button 
+                  onClick={() => { setAuthMode('login'); setShowAuthModal(true); }}
+                  className="px-4 py-2 text-slate-600 hover:text-blue-600 font-bold text-sm transition-colors"
+                >
+                  {t('login')}
                 </button>
-                <button onClick={() => { setAuthMode('register'); setShowAuthModal(true); }} className="px-4 py-1.5 rounded bg-red-600 text-white hover:bg-red-700 transition-colors font-bold text-xs shadow-[0_0_10px_rgba(220,38,38,0.3)]">
-                  สมัครสมาชิก
+                <button 
+                  onClick={() => { setAuthMode('register'); setShowAuthModal(true); }}
+                  className="px-4 py-2 bg-blue-600 text-white rounded-xl font-bold text-sm hover:bg-blue-700 transition-all shadow-lg shadow-blue-500/20"
+                >
+                  {t('register')}
                 </button>
               </div>
             )}
-
+            
             <button 
               onClick={() => setIsDesktopSlipOpen(!isDesktopSlipOpen)}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded transition-colors ${isDesktopSlipOpen ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded transition-colors ${isDesktopSlipOpen ? 'bg-blue-500 text-white' : 'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 hover:bg-slate-100'}`}
             >
               <Receipt size={16} />
-              บิลเดิมพัน
+              {lang === 'th' ? 'บิลเดิมพัน' : 'Betslip'}
               {bets.length > 0 && (
-                <span className={`text-xs font-bold px-1.5 rounded-full ${isDesktopSlipOpen ? 'bg-white text-red-600' : 'bg-red-600 text-white'}`}>
+                <span className={`text-xs font-bold px-1.5 rounded-full ${isDesktopSlipOpen ? 'bg-white text-blue-600' : 'bg-blue-500 text-white'}`}>
                   {bets.length}
                 </span>
               )}
@@ -1113,11 +2002,35 @@ export default function App() {
         </div>
         
         {/* News Ticker */}
-        <div className="bg-red-600 text-white text-sm py-1 overflow-hidden flex items-center">
-          <div className="px-4 font-bold bg-red-700 z-10 h-full flex items-center whitespace-nowrap">ข่าวล่าสุด</div>
-          <div className="flex-1 overflow-hidden relative h-6">
+        <div className="bg-sky-200 text-slate-800 overflow-hidden flex items-center" style={{ height: '36px' }}>
+          <div 
+            className="font-bold bg-sky-600 text-white z-10 flex items-center justify-center whitespace-nowrap shrink-0" 
+            style={{ 
+              fontSize: '21px', 
+              lineHeight: '34px', 
+              paddingLeft: '5px', 
+              paddingRight: '6px', 
+              paddingTop: '6px', 
+              width: '93.1094px', 
+              height: '36px', 
+              marginLeft: '56px', 
+              marginRight: '4px', 
+              paddingBottom: '5px', 
+              marginTop: '-6px', 
+              marginBottom: '-5px' 
+            }}
+          >
+            {t('newsLatest')}
+          </div>
+          <div className="flex-1 overflow-hidden relative h-full flex items-center">
             <motion.div 
-              className="absolute whitespace-nowrap font-mono"
+              className="absolute whitespace-nowrap text-slate-900"
+              style={{ 
+                fontWeight: 'bold', 
+                fontFamily: 'Kanit, sans-serif', 
+                fontSize: '18px', 
+                lineHeight: '23px' 
+              }}
               animate={{ x: ["100%", "-100%"] }}
               transition={{ repeat: Infinity, duration: 20, ease: "linear" }}
             >
@@ -1130,327 +2043,372 @@ export default function App() {
       {currentView === 'admin' && currentUser ? (
         <AdminPanel onBack={() => setCurrentView('main')} currentUser={currentUser} leagues={leagues} setSelectedTeam={setSelectedTeam} />
       ) : (
-        <main className="max-w-7xl mx-auto px-4 py-6 flex pb-24 lg:pb-6">
-          {/* Left Content - Matches */}
-          <div className="flex-1 space-y-8 min-w-0">
-          
-
-            <div className="flex gap-2 mb-4">
-              <button onClick={() => setActiveView('main')} className={`px-4 py-2 rounded ${activeView === 'main' ? 'bg-blue-600' : 'bg-slate-800'} text-white`}>Matches</button>
-              <button onClick={() => setActiveView('leagues')} className={`px-4 py-2 rounded ${activeView === 'leagues' ? 'bg-blue-600' : 'bg-slate-800'} text-white`}>Leagues</button>
-              <button onClick={() => setActiveView('standings')} className={`px-4 py-2 rounded ${activeView === 'standings' ? 'bg-blue-600' : 'bg-slate-800'} text-white`}>Standings</button>
+        <main className="max-w-[1440px] mx-auto px-4 py-6 flex gap-6 pb-24 lg:pb-6 items-start">
+          {/* Left Sidebar - Navigation */}
+          <aside className="hidden lg:flex flex-col w-64 shrink-0 space-y-6 sticky top-24">
+            {/* Menu Navigation */}
+            <div className="space-y-1">
+              <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-2 mb-2">{t('menuNav')}</h3>
+              {sidebarItems.map(item => (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveSport(item.id)}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-md transition-all border ${
+                    activeSport === item.id 
+                      ? 'bg-blue-600 border-blue-500 text-slate-800 font-bold shadow-sm' 
+                      : 'bg-white/60 border-transparent text-slate-600 hover:bg-white/80'
+                  }`}
+                >
+                  <span className={activeSport === item.id ? 'text-slate-800' : 'text-blue-500'}>{item.icon}</span>
+                  <span className="text-xs tracking-wide">{item.label}</span>
+                  {item.id === 'football' && <span className="ml-auto w-2 h-2 bg-blue-400 rounded-full animate-pulse"></span>}
+                </button>
+              ))}
             </div>
+
+            {/* Top Leagues */}
+            <div className="space-y-1">
+              <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest px-2 mb-2">{t('topLeagues')}</h3>
+              <div className="bg-white/60 border border-blue-500/10 rounded-lg overflow-hidden">
+                {topLeaguesList.map((league, idx) => (
+                  <button
+                    key={league.id}
+                    onClick={() => {
+                      setLeagueFilter(league.name);
+                      setActiveView('main');
+                    }}
+                    className={`w-full flex items-center justify-between px-4 py-2.5 text-xs transition-colors hover:bg-blue-50 border-b border-blue-500/5 last:border-0 ${
+                      leagueFilter === league.name ? 'text-blue-600 font-bold bg-blue-50/50' : 'text-slate-600'
+                    }`}
+                  >
+                    <span className="truncate">{league.name}</span>
+                    <span className="text-slate-400 font-medium ml-2">[{league.count}]</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </aside>
+
+          {/* Main Content - Matches */}
+          <div className="flex-1 space-y-4 min-w-0">
+            <div className="flex items-center justify-between bg-white/60 backdrop-blur-md border border-blue-500/10 rounded-lg p-1 shadow-sm">
+              <div className="flex gap-1">
+                <button 
+                  onClick={() => setActiveView('main')} 
+                  className={`px-5 py-2 text-xs font-bold rounded-md transition-all ${activeView === 'main' ? 'bg-blue-600 text-slate-800 shadow-sm' : 'text-slate-400 hover:bg-white/40'}`}
+                >
+                  {t('matches')}
+                </button>
+                <button 
+                  onClick={() => setActiveView('leagues')} 
+                  className={`px-5 py-2 text-xs font-bold rounded-md transition-all ${activeView === 'leagues' ? 'bg-blue-600 text-slate-800 shadow-sm' : 'text-slate-400 hover:bg-white/40'}`}
+                >
+                  {t('leagues')}
+                </button>
+                <button 
+                  onClick={() => setActiveView('standings')} 
+                  className={`px-5 py-2 text-xs font-bold rounded-md transition-all ${activeView === 'standings' ? 'bg-blue-600 text-slate-800 shadow-sm' : 'text-slate-400 hover:bg-white/40'}`}
+                >
+                  {t('standings')}
+                </button>
+              </div>
+            </div>
+
             {activeView !== 'main' ? renderView() : (
               <>
-                {/* Filters & Search */}
-          <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50 space-y-4">
-            <div className="flex flex-col md:flex-row gap-4">
-              {/* Search */}
-              <div className="flex-1 relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
-                <input 
-                  type="text"
-                  placeholder="ค้นหาทีม..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 pl-10 pr-4 text-slate-200 focus:outline-none focus:border-red-500 transition-colors"
-                />
-              </div>
-              
-              {/* Sort */}
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-slate-400 text-sm whitespace-nowrap">เรียงตาม:</span>
-                <select 
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
-                  className="bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-slate-200 text-sm focus:outline-none focus:border-red-500"
-                >
-                  <option value="time">เวลาแข่ง</option>
-                  <option value="league">ชื่อลีก</option>
-                  <option value="odds">ราคาดีที่สุด</option>
-                </select>
-              </div>
-            </div>
+                <LiveMatchScoreboard matches={liveMatches} onSelect={setSelectedMatchDetails} lang={lang} />
 
-            <div className="space-y-3 pt-2 border-t border-slate-700/50">
-              <div className="flex gap-2 pb-1 scrollbar-hide snap-x items-center justify-between">
-                <div className="flex gap-2 overflow-x-auto scrollbar-hide snap-x items-center">
-                  <span className="text-slate-400 text-sm py-1 pr-1 shrink-0">สถานะ:</span>
-                  {[
-                    { id: 'live', label: 'การแข่งขันสด' },
-                    { id: 'today', label: 'วันนี้' },
-                    { id: 'upcoming', label: 'ล่วงหน้า' },
-                    { id: 'results', label: 'ผลการแข่งขัน' }
-                  ].map((view) => (
-                    <button 
-                      key={view.id}
-                      onClick={() => setMatchFilter(view.id as any)}
-                      className={`px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full whitespace-nowrap transition-all snap-start shrink-0 flex items-center gap-2 ${
-                        matchFilter === view.id 
-                          ? 'bg-blue-600 text-white font-bold shadow-[0_0_10px_rgba(37,99,235,0.5)]' 
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      {view.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button 
-                    onClick={() => window.location.reload()}
-                    className="p-2 bg-slate-800 text-slate-400 rounded-full hover:bg-slate-700 transition-colors"
-                    title="รีเฟรชข้อมูล"
-                  >
-                    <Activity size={16} />
-                  </button>
-                  <button 
-                    onClick={() => setIsLeaguePopupOpen(true)}
-                    className="px-3 py-1.5 text-xs md:text-sm rounded-full font-medium bg-yellow-600 text-white hover:bg-yellow-700 transition-all"
-                  >
-                    ลีก: {leagueFilter === 'ทั้งหมด' ? 'ทั้งหมด' : leagueFilter}
-                  </button>
-                </div>
-              </div>
-
-              {isLeaguePopupOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-                  <div className="bg-slate-900 rounded-lg p-6 w-full max-w-sm max-h-[80vh] overflow-y-auto">
-                    <div className="flex justify-between items-center mb-4">
-                      <h2 className="text-lg font-bold text-white">เลือกลีก</h2>
-                      <button onClick={() => setIsLeaguePopupOpen(false)} className="text-slate-400 hover:text-white">ปิด</button>
+                <div className="space-y-4 mb-4">
+                  <div className="flex items-center justify-between px-2 py-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-slate-800 tracking-wider">{t('status')}:</span>
+                      <span className="text-[11px] font-bold text-blue-500 tracking-wider uppercase">
+                        {matchFilter === 'live' ? t('liveMatches') : 
+                         matchFilter === 'today' ? t('todayMatches') : 
+                         matchFilter === 'upcoming' ? t('upcomingSchedule') : t('matchResults')}
+                      </span>
                     </div>
-                    <div className="grid gap-2">
-                      {availableLeagues.map((league) => (
-                        <button 
-                          key={league}
-                          onClick={() => {
-                            setLeagueFilter(league);
-                            setIsLeaguePopupOpen(false);
-                          }}
-                          className={`px-4 py-2 text-sm rounded-lg text-left transition-all ${
-                            leagueFilter === league 
-                              ? 'bg-yellow-600 text-white' 
-                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                          }`}
-                        >
-                          {league}
-                        </button>
-                      ))}
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-bold text-slate-400 bg-white/60 px-2 py-0.5 rounded border border-blue-100 shadow-sm">
+                        TOTAL: <span className="text-blue-600">{globalMatchCount}</span>
+                      </span>
+                      <button 
+                        onClick={() => setIsLeaguePopupOpen(true)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-white/60 border border-blue-500/10 rounded text-[10px] font-bold text-slate-600 hover:bg-white/80 transition-all"
+                      >
+                        <Filter size={12} className="text-blue-500" />
+                        FILTER
+                      </button>
+                      <button 
+                        onClick={() => window.location.reload()}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-white/60 border border-blue-500/10 rounded text-[10px] font-bold text-slate-600 hover:bg-white/80 transition-all"
+                      >
+                        <RefreshCw size={12} className="text-blue-500" />
+                        REFRESH
+                      </button>
                     </div>
                   </div>
+
+                  <div className="flex gap-2 overflow-x-auto pb-1 px-1 scrollbar-hide">
+                    {[
+                      { id: 'live', label: t('live'), icon: <div className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse" /> },
+                      { id: 'today', label: t('today'), icon: <Clock size={12} /> },
+                      { id: 'upcoming', label: t('upcoming'), icon: <Calendar size={12} /> },
+                      { id: 'results', label: t('results'), icon: <CheckCircle2 size={12} /> }
+                    ].map((view) => (
+                      <button 
+                        key={view.id}
+                        onClick={() => setMatchFilter(view.id as any)}
+                        className={`px-4 py-2 text-[10px] font-bold rounded-full whitespace-nowrap transition-all flex items-center gap-2 border ${
+                          matchFilter === view.id 
+                            ? 'bg-blue-600 text-slate-800 border-blue-500 shadow-sm' 
+                            : 'bg-white/60 border-blue-500/10 text-slate-500 hover:bg-blue-50'
+                        }`}
+                      >
+                        {view.icon}
+                        {view.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              )}
-            </div>
-          </div>
+
+                {/* Table Header Columns */}
+                <div className="grid grid-cols-12 gap-0 bg-sky-600 text-white py-2 px-4 rounded-t-lg text-[10px] font-bold tracking-widest uppercase">
+                  <div className="col-span-1">{t('time')}</div>
+                  <div className="col-span-5">{t('teams')}</div>
+                  <div className="col-span-3 text-center">{t('hdp')}</div>
+                  <div className="col-span-3 text-center">{t('ou')}</div>
+                </div>
 
           {sortedLeagues.length === 0 ? (
-            <div className="text-center py-12 text-slate-500">
+            <div className="text-center py-12 text-slate-400">
               <Search size={48} className="mx-auto mb-4 opacity-50" />
-              <p className="text-lg">ไม่พบการแข่งขันที่ตรงกับเงื่อนไข</p>
+              <p className="text-lg">{t('noResults')}</p>
             </div>
           ) : (
-            sortedLeagues.map(league => (
-              <div key={league.id} className="space-y-3">
-                <div className="flex items-center gap-2 pb-2 border-b border-slate-700">
-                  <LeagueLogo src={league.logo} alt={league.name} fallback={league.country} />
-                  <h2 className="text-lg font-semibold text-yellow-400">{league.name}</h2>
-                </div>
-
-              <div className="space-y-2">
-                {/* Table Header */}
-                <div className="hidden md:grid grid-cols-12 gap-4 px-4 py-2 text-xs text-slate-400 font-mono uppercase tracking-wider bg-slate-800/50 rounded">
-                  <div className="col-span-1">เวลา</div>
-                  <div className="col-span-5">ทีมแข่งขัน</div>
-                  <div className="col-span-3 text-center">แฮนดิแคป (HDP)</div>
-                  <div className="col-span-3 text-center">สูง/ต่ำ (O/U)</div>
-                </div>
-
-                {/* Match Cards */}
-                {league.matches.map((match, index) => {
-                  const isSameAsPrevious = index > 0 && 
-                    league.matches[index - 1].home === match.home && 
-                    league.matches[index - 1].away === match.away;
-                  
-                  const isFirstLive = match.isLive && (index === 0 || !league.matches[index - 1].isLive);
-
-                  return (
-                  <div key={match.id} className={`bg-slate-800/80 border border-slate-700 rounded-lg overflow-hidden transition-colors ${match.isFinished ? 'opacity-60 grayscale' : 'hover:border-slate-600'}`}>
-                    {isFirstLive && (
-                      <div className="bg-slate-700 text-white text-xs font-bold px-3 py-1.5 uppercase tracking-wider border-b border-slate-600">
-                        การแข่งขันสด
-                      </div>
-                    )}
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-0 md:gap-4 p-0 md:p-4 items-center">
-                      
-                      {/* Time & Teams */}
-                      <div 
-                        className={`relative col-span-1 md:col-span-6 flex flex-col md:flex-row gap-3 py-6 md:py-0 border-b border-slate-700 md:border-0 cursor-pointer hover:bg-slate-700/50 transition-colors rounded ${isSameAsPrevious ? 'hidden md:flex md:invisible pointer-events-none' : ''}`}
-                        onClick={() => !isSameAsPrevious ? setSelectedMatchDetails(match) : undefined}
-                      >
-                        <div className="absolute top-3 left-3 md:static flex items-center justify-between md:justify-start md:w-24 shrink-0 font-mono text-slate-400">
-                          <div className="flex flex-col">
-                            {match.isFinished ? (
-                              <span className="text-slate-500 font-bold bg-slate-800 px-2 py-0.5 rounded text-xs w-fit">FT</span>
-                            ) : match.isLive ? (
-                              <div className="flex flex-col gap-1">
-                                <div className="flex flex-col mb-0.5">
-                                  <span className="text-sm font-bold text-white leading-none">{match.time}</span>
-                                  {match.date && (
-                                    <span className="text-[10px] text-slate-500 leading-none mt-1">
-                                      {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1.5 mt-1">
-                                  <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]"></div>
-                                  <span className="text-red-500 font-bold text-xs tracking-wider animate-pulse">LIVE</span>
-                                  <TickingMatchMinute minute={match.minute} time={match.time} isLive={match.isLive} />
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="flex flex-col">
-                                <span className="text-sm font-bold text-white">{match.time}</span>
-                                {match.date && (
-                                  <span className="text-[10px] text-slate-500 leading-tight mt-1">
-                                    {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        
-                        <div className="flex-1 flex flex-col items-center justify-center w-full">
-                          <div className="flex flex-col space-y-3 w-fit">
-                            <div className="flex items-center gap-3">
-                              <TeamLogo name={match.home} />
-                              <span className={`font-bold text-base ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>
-                                {match.home}
-                                {(match.isLive || match.isFinished) && (
-                                  <span className="ml-2 text-yellow-400">
-                                    {match.score === 'VS' ? '' : (match.score?.split('-')[0]?.trim() || '')}
-                                  </span>
-                                )}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-3">
-                              <TeamLogo name={match.away} />
-                              <span className={`font-bold text-base ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>
-                                {match.away}
-                                {(match.isLive || match.isFinished) && (
-                                  <span className="ml-2 text-yellow-400">
-                                    {match.score === 'VS' ? '' : (match.score?.split('-')[1]?.trim() || '')}
-                                  </span>
-                                )}
-                              </span>
-                            </div>
-                          </div>
-                          {match.prediction && (
-                            <div className="text-xs text-yellow-500 font-bold flex items-center justify-center gap-2 mt-3">
-                              <Trophy size={14} /> {match.prediction}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Odds Grid */}
-                      <div className={`col-span-1 md:col-span-6 grid ${match.ou ? 'grid-cols-2' : 'grid-cols-1'} gap-px bg-slate-700 p-px md:rounded overflow-hidden`}>
-                        
-                        {/* HDP */}
-                        <div className="bg-slate-800 flex flex-col justify-center">
-                          <div className="text-center py-1.5 bg-slate-900 text-[10px] text-yellow-500 font-bold font-mono border-b border-slate-700 uppercase tracking-wider">แฮนดิแคป {match.hdp}</div>
-                          <div className="grid grid-cols-2 gap-px bg-slate-700">
-                            <Tooltip text={`Handicap ${match.hdp}`} subtext={match.home}>
-                              <motion.button 
-                                onClick={() => handleBetClick(match, 'home', match.homeOdds, match.home, `HDP ${match.hdp}`)}
-                                disabled={match.isFinished}
-                                animate={isSelected(match.id, 'home') ? { scale: 1.05, zIndex: 10, boxShadow: "0px 0px 20px rgba(234,179,8,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(0,0,0,0)" }}
-                                className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-all flex flex-col items-center justify-center group border-2 ${isSelected(match.id, 'home') ? 'bg-slate-700 border-yellow-500 z-10' : 'bg-slate-800 border-transparent hover:bg-slate-700'}`}
-                              >
-                                <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">เจ้าบ้าน</span>
-                                <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                  {(match.isHomeFavorite || match.hdp === 'เสมอ') && <span className="text-[10px] font-bold text-yellow-500/80">{match.hdp}</span>}
-  <OddsDisplay value={match.homeOdds} />
-                                </div>
-                                <AnimatePresence>
-                                  {isSelected(match.id, 'home') && <RedMarker />}
-                                </AnimatePresence>
-                              </motion.button>
-                            </Tooltip>
-                            <Tooltip text={`Handicap ${match.hdp}`} subtext={match.away}>
-                              <motion.button 
-                                onClick={() => handleBetClick(match, 'away', match.awayOdds, match.away, `HDP ${match.hdp}`)}
-                                disabled={match.isFinished}
-                                animate={isSelected(match.id, 'away') ? { scale: 1.05, zIndex: 10, boxShadow: "0px 0px 20px rgba(234,179,8,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(0,0,0,0)" }}
-                                className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-all flex flex-col items-center justify-center group border-2 ${isSelected(match.id, 'away') ? 'bg-slate-700 border-yellow-500 z-10' : 'bg-slate-800 border-transparent hover:bg-slate-700'}`}
-                              >
-                                <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">ทีมเยือน</span>
-                                <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                  {match.isAwayFavorite && <span className="text-[10px] font-bold text-yellow-500/80">{match.hdp}</span>}
-  <OddsDisplay value={match.awayOdds} />
-                                </div>
-                                <AnimatePresence>
-                                  {isSelected(match.id, 'away') && <RedMarker />}
-                                </AnimatePresence>
-                              </motion.button>
-                            </Tooltip>
-                          </div>
-                        </div>
-
-                        {/* O/U */}
-                        {match.ou && (
-                          <div className="bg-slate-800 flex flex-col justify-center border-l border-slate-700">
-                            <div className="text-center py-1.5 bg-slate-900 text-[10px] text-yellow-500 font-bold font-mono border-b border-slate-700 uppercase tracking-wider">สูง/ต่ำ {match.ou}</div>
-                            <div className="grid grid-cols-2 gap-px bg-slate-700">
-                              <Tooltip text={`Over/Under ${match.ou}`} subtext="สูง (Over)">
-                                <motion.button 
-                                  onClick={() => handleBetClick(match, 'over', match.overOdds, 'สูง (Over)', `O/U ${match.ou}`)}
-                                  disabled={match.isFinished}
-                                  animate={isSelected(match.id, 'over') ? { scale: 1.05, zIndex: 10, boxShadow: "0px 0px 20px rgba(234,179,8,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(0,0,0,0)" }}
-                                  className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-all flex flex-col items-center justify-center group border-2 ${isSelected(match.id, 'over') ? 'bg-slate-700 border-yellow-500 z-10' : 'bg-slate-800 border-transparent hover:bg-slate-700'}`}
-                                >
-                                  <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">สูง</span>
-                                  <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                    <span className="text-[10px] font-bold text-yellow-500/80">{match.ou}</span>
-                                    <OddsDisplay value={match.overOdds} />
-                                  </div>
-                                  <AnimatePresence>
-                                    {isSelected(match.id, 'over') && <RedMarker />}
-                                  </AnimatePresence>
-                                </motion.button>
-                              </Tooltip>
-                              <Tooltip text={`Over/Under ${match.ou}`} subtext="ต่ำ (Under)">
-                                <motion.button 
-                                  onClick={() => handleBetClick(match, 'under', match.underOdds, 'ต่ำ (Under)', `O/U ${match.ou}`)}
-                                  disabled={match.isFinished}
-                                  animate={isSelected(match.id, 'under') ? { scale: 1.05, zIndex: 10, boxShadow: "0px 0px 20px rgba(234,179,8,0.3)" } : { scale: 1, zIndex: 1, boxShadow: "0px 0px 0px rgba(0,0,0,0)" }}
-                                  className={`relative p-2 disabled:hover:bg-slate-800 disabled:cursor-not-allowed transition-all flex flex-col items-center justify-center group border-2 ${isSelected(match.id, 'under') ? 'bg-slate-700 border-yellow-500 z-10' : 'bg-slate-800 border-transparent hover:bg-slate-700'}`}
-                                >
-                                  <span className="text-[10px] text-slate-400 group-hover:text-white transition-colors mb-1">ต่ำ</span>
-                                  <div className="flex items-center justify-center gap-1.5 w-full bg-slate-900/80 py-1.5 rounded border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                    <span className="text-[10px] font-bold text-yellow-500/80">{match.ou}</span>
-                                    <OddsDisplay value={match.underOdds} />
-                                  </div>
-                                  <AnimatePresence>
-                                    {isSelected(match.id, 'under') && <RedMarker />}
-                                  </AnimatePresence>
-                                </motion.button>
-                              </Tooltip>
-                            </div>
-                          </div>
-                        )}
-                      </div>
+            sortedLeagues.map((league, lIdx) => {
+              const firstMatchDate = league.matches[0]?.date;
+              const prevLeagueFirstMatchDate = lIdx > 0 ? sortedLeagues[lIdx - 1].matches[0]?.date : null;
+              
+              const showDateHeader = matchFilter === 'upcoming' && firstMatchDate && (lIdx === 0 || firstMatchDate !== prevLeagueFirstMatchDate);
+              
+              let dateHeaderEl = null;
+              if (showDateHeader) {
+                const d = parseMatchDate(firstMatchDate);
+                const weekNum = getWeekOfMonth(d);
+                const dateStr = formatDateTH(firstMatchDate);
+                dateHeaderEl = (
+                  <div className="bg-white/60 backdrop-blur-md border border-blue-500/10 px-4 py-2.5 my-3 flex items-center gap-3 rounded-lg shadow-sm">
+                    <div className="bg-blue-600 p-1.5 rounded-lg text-white">
+                      <Calendar size={16} />
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="text-[11px] font-bold text-blue-800 tracking-wide uppercase">
+                        {lang === 'th' ? `แมตช์ประจำวันที่ ${dateStr}` : `Matches for ${dateStr}`}
+                      </span>
+                      {weekNum > 0 && (
+                        <span className="text-[10px] font-medium text-slate-400 italic">
+                          {lang === 'th' ? `(สัปดาห์ที่ ${weekNum})` : `(Week ${weekNum})`}
+                        </span>
+                      )}
                     </div>
                   </div>
-                  );
-                })}
+                );
+              }
+
+              return (
+                <React.Fragment key={league.id}>
+                  {dateHeaderEl}
+                  <div className="bg-white/40 backdrop-blur-md border border-blue-500/10 rounded-lg overflow-hidden shadow-sm mb-4">
+                    <div className="bg-sky-100/80 px-4 py-2.5 flex items-center gap-3 border-b border-blue-500/10">
+                      <LeagueLogo src={league.logo} alt={league.name} fallback={league.country} />
+                      <span className="text-xs font-bold text-sky-800 uppercase tracking-widest">{league.name}</span>
+                    </div>
+                    <div className="divide-y divide-blue-500/5">
+                      {league.matches.map((match, index) => {
+                        const isFirstOfGroup = index === 0 || 
+                          (match.home !== league.matches[index-1].home || 
+                           match.away !== league.matches[index-1].away || 
+                           match.time !== league.matches[index-1].time);
+
+                        return (
+                          <div key={match.id} className={`group hover:bg-blue-50/30 transition-colors ${match.isFinished ? 'opacity-60 grayscale' : ''} ${!isFirstOfGroup ? 'border-t-0' : ''}`}>
+                            <div className="grid grid-cols-12 gap-0 items-stretch">
+                              {/* TIME Column */}
+                              <div className={`col-span-1 px-4 border-r border-blue-500/5 flex flex-col items-center justify-center min-h-[80px] ${!isFirstOfGroup ? 'invisible h-0 py-0' : 'py-4'}`}>
+                                <span className="text-xs font-bold text-slate-800 leading-none mb-1">{match.time}</span>
+                                {match.isLive && (
+                                  <span className="text-[9px] font-bold bg-red-500 text-white px-1.5 py-0.5 rounded uppercase flex items-center gap-1">
+                                    <span className="w-1 h-1 bg-white rounded-full animate-pulse"></span>
+                                    LIVE {match.minute}'
+                                  </span>
+                                )}
+                                {match.isFinished && <span className="text-[9px] font-bold text-slate-400">FT</span>}
+                              </div>
+
+                              {/* TEAMS Column */}
+                              <div className={`col-span-5 px-4 border-r border-blue-500/5 flex flex-col justify-center ${!isFirstOfGroup ? 'invisible h-0 py-0' : 'py-3'}`}>
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                      <TeamLogo name={match.home} className="w-5 h-5" />
+                                      <span className={`text-xs font-bold ${match.isHomeFavorite ? 'text-blue-600' : 'text-slate-700'}`}>{match.home}</span>
+                                      <button 
+                                        onClick={(e) => { e.stopPropagation(); toggleFavorite(match.home); }}
+                                        className={`transition-colors ${favorites.includes(match.home) ? 'text-yellow-400' : 'text-slate-200 hover:text-yellow-400'}`}
+                                      >
+                                        <Star size={10} fill={favorites.includes(match.home) ? "currentColor" : "none"} />
+                                      </button>
+                                    </div>
+                                    {(match.isLive || match.isFinished) && (
+                                      <span className="text-xs font-bold text-blue-500">{match.score?.split('-')[0]}</span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                      <TeamLogo name={match.away} className="w-5 h-5" />
+                                      <span className={`text-xs font-bold ${match.isAwayFavorite ? 'text-blue-600' : 'text-slate-700'}`}>{match.away}</span>
+                                      <button 
+                                        onClick={(e) => { e.stopPropagation(); toggleFavorite(match.away); }}
+                                        className={`transition-colors ${favorites.includes(match.away) ? 'text-yellow-400' : 'text-slate-200 hover:text-yellow-400'}`}
+                                      >
+                                        <Star size={10} fill={favorites.includes(match.away) ? "currentColor" : "none"} />
+                                      </button>
+                                    </div>
+                                    {(match.isLive || match.isFinished) && (
+                                      <span className="text-xs font-bold text-blue-500">{match.score?.split('-')[1]}</span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="mt-2 text-[10px] text-slate-400 flex items-center justify-between pr-2">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-blue-500/60 font-bold">💡 TIP:</span>
+                                    <span className="italic truncate max-w-[150px]">{match.prediction || (lang === 'th' ? 'คาดว่าเจ้าบ้านจะทำเกมได้ดีกว่า' : 'Home team looks stronger')}</span>
+                                  </div>
+                                  <button 
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleSubscription(match.id);
+                                    }}
+                                    className={`flex items-center gap-1 transition-all hover:scale-110 ${subscribedMatches.has(match.id) ? 'text-blue-500' : 'text-slate-300 hover:text-blue-400'}`}
+                                    title={lang === 'th' ? 'แจ้งเตือนสกอร์' : 'Score Notifications'}
+                                  >
+                                    <Bell size={12} fill={subscribedMatches.has(match.id) ? 'currentColor' : 'none'} />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* HANDICAP Column */}
+                              <div className="col-span-3 p-1 grid grid-rows-2 gap-1 border-r border-blue-500/5">
+                                {/* Home HDP Button */}
+                                <button 
+                                  onClick={() => handleBetClick(match, 'home', match.homeOdds, match.home, `HDP ${match.hdp}`)}
+                                  className={`flex items-center justify-between px-3 py-1.5 rounded border transition-all h-full ${
+                                    isSelected(match.id, 'home') 
+                                      ? 'bg-blue-600 border-blue-500 text-white shadow-md' 
+                                      : 'bg-white/80 border-blue-500/10 hover:border-blue-500/30'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-1 overflow-hidden">
+                                    {match.isHomeFavorite ? (
+                                      <>
+                                        <span className={`text-[10px] font-black ${isSelected(match.id, 'home') ? 'text-blue-100' : 'text-blue-500'}`}>{lang === 'th' ? 'ต่อ' : 'Fav'} {match.hdp === 'เสมอ' ? '' : match.hdp}</span>
+                                        <span className={`text-[10px] font-bold truncate max-w-[80px] ${isSelected(match.id, 'home') ? 'text-white' : 'text-red-600'}`}>{match.home}</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className={`text-[10px] font-black ${isSelected(match.id, 'home') ? 'text-blue-100' : 'text-blue-500'}`}>{lang === 'th' ? 'รอง' : 'Under'}</span>
+                                        <span className={`text-[10px] font-bold truncate max-w-[80px] ${isSelected(match.id, 'home') ? 'text-white' : match.hdp === 'เสมอ' ? 'text-green-600' : 'text-black'}`}>
+                                          {match.hdp === 'เสมอ' && (lang === 'th' ? 'เสมอ ' : 'Draw ')}
+                                          {match.home}
+                                        </span>
+                                      </>
+                                    )}
+                                    {match.hdp === 'เสมอ' && !match.isHomeFavorite && !match.isAwayFavorite && (
+                                      <span className={`text-[10px] font-black ${isSelected(match.id, 'home') ? 'text-blue-100' : 'text-blue-500'}`}>{t('draw')}</span>
+                                    )}
+                                  </div>
+                                  <OddsDisplay value={match.homeOdds} />
+                                </button>
+                                {/* Away HDP Button */}
+                                <button 
+                                  onClick={() => handleBetClick(match, 'away', match.awayOdds, match.away, `HDP ${match.hdp}`)}
+                                  className={`flex items-center justify-between px-3 py-1.5 rounded border transition-all h-full ${
+                                    isSelected(match.id, 'away') 
+                                      ? 'bg-blue-600 border-blue-500 text-white shadow-md' 
+                                      : 'bg-white/80 border-blue-500/10 hover:border-blue-500/30'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-1 overflow-hidden">
+                                    {match.isAwayFavorite ? (
+                                      <>
+                                        <span className={`text-[10px] font-black ${isSelected(match.id, 'away') ? 'text-blue-100' : 'text-blue-500'}`}>{lang === 'th' ? 'ต่อ' : 'Fav'} {match.hdp}</span>
+                                        <span className={`text-[10px] font-bold truncate max-w-[80px] ${isSelected(match.id, 'away') ? 'text-white' : 'text-red-600'}`}>{match.away}</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className={`text-[10px] font-black ${isSelected(match.id, 'away') ? 'text-blue-100' : 'text-blue-500'}`}>{lang === 'th' ? 'รอง' : 'Under'}</span>
+                                        <span className={`text-[10px] font-bold truncate max-w-[80px] ${isSelected(match.id, 'away') ? 'text-white' : match.hdp === 'เสมอ' ? 'text-green-600' : 'text-black'}`}>
+                                          {match.hdp === 'เสมอ' && (lang === 'th' ? 'เสมอ ' : 'Draw ')}
+                                          {match.away}
+                                        </span>
+                                      </>
+                                    )}
+                                    {match.hdp === 'เสมอ' && !match.isHomeFavorite && !match.isAwayFavorite && (
+                                       <span className={`text-[10px] font-black ${isSelected(match.id, 'away') ? 'text-blue-100' : 'text-blue-500'}`}>{t('draw')}</span>
+                                    )}
+                                  </div>
+                                  <OddsDisplay value={match.awayOdds} />
+                                </button>
+                              </div>
+
+
+                          {/* OVER/UNDER Column */}
+                          <div className="col-span-3 p-1 grid grid-rows-2 gap-1 h-full">
+                            {/* Over Button */}
+                            <button 
+                              onClick={() => handleBetClick(match, 'over', match.overOdds, lang === 'th' ? `สูง ${match.ou}` : `Over ${match.ou}`, `O/U ${match.ou}`)}
+                              className={`flex items-center justify-between px-3 py-1.5 rounded border transition-all h-full ${
+                                isSelected(match.id, 'over') 
+                                  ? 'bg-blue-600 border-blue-500 text-white shadow-md' 
+                                  : 'bg-white/80 border-blue-500/10 hover:border-blue-500/30'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className={`text-[10px] font-bold ${isSelected(match.id, 'over') ? 'text-white' : 'text-slate-800'}`}>{lang === 'th' ? 'สูง (O)' : 'Over (O)'}</span>
+                                <span className={`text-[10px] font-black ${isSelected(match.id, 'over') ? 'text-blue-100' : 'text-blue-500'}`}>{match.ou}</span>
+                              </div>
+                              <OddsDisplay value={match.overOdds} />
+                            </button>
+                            {/* Under Button */}
+                            <button 
+                              onClick={() => handleBetClick(match, 'under', match.underOdds, lang === 'th' ? `ต่ำ ${match.ou}` : `Under ${match.ou}`, `O/U ${match.ou}`)}
+                              className={`flex items-center justify-between px-3 py-1.5 rounded border transition-all h-full ${
+                                isSelected(match.id, 'under') 
+                                  ? 'bg-blue-600 border-blue-500 text-white shadow-md' 
+                                  : 'bg-white/80 border-blue-500/10 hover:border-blue-500/30'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className={`text-[10px] font-bold ${isSelected(match.id, 'under') ? 'text-white' : 'text-slate-800'}`}>{lang === 'th' ? 'ต่ำ (U)' : 'Under (U)'}</span>
+                                <span className={`text-[10px] font-black ${isSelected(match.id, 'under') ? 'text-blue-100' : 'text-blue-500'}`}>{match.ou}</span>
+                              </div>
+                              <OddsDisplay value={match.underOdds} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-            ))
-          )}
-          </>
-            )}
-        </div>
+            </React.Fragment>
+          );
+        })
+      )}
+    </>
+  )}
+</div>
 
         {/* Right Content - Bet Slip (Desktop) */}
         <AnimatePresence initial={false}>
@@ -1462,7 +2420,15 @@ export default function App() {
               transition={{ duration: 0.3, ease: "easeInOut" }}
               className="hidden lg:block shrink-0 overflow-hidden"
             >
-              <div className="sticky top-24 w-80 max-h-[calc(100vh-120px)] flex flex-col">
+              <div className="sticky top-24 w-80 max-h-[calc(100vh-120px)] flex flex-col overflow-y-auto scrollbar-hide">
+                <CompactStandingsWidget 
+                  favoriteLeague={favoriteLeague}
+                  setFavoriteLeague={setFavoriteLeague}
+                  standings={favoriteStandings}
+                  loading={loadingFavoriteStandings}
+                  setSearchQuery={setSearchQuery}
+                  lang={lang}
+                />
                 <BetSlip 
                   bets={bets} 
                   removeBet={removeBet} 
@@ -1480,6 +2446,8 @@ export default function App() {
                   notifiedMatches={notifiedMatches}
                   currentUser={currentUser}
                   setCurrentUser={setCurrentUser}
+                  lang={lang}
+                  onSendEmail={isWorkspaceInitialized ? sendBetReceiptEmail : undefined}
                 />
               </div>
             </motion.div>
@@ -1507,7 +2475,7 @@ export default function App() {
               className="lg:hidden fixed bottom-0 left-0 right-0 z-40 flex flex-col justify-end h-[90vh]"
             >
               <div className="flex justify-end p-2 pointer-events-none">
-                <button onClick={() => setIsSlipOpen(false)} className="p-2 bg-slate-800 rounded-full text-white pointer-events-auto shadow-lg">
+                <button onClick={() => setIsSlipOpen(false)} className="p-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full text-slate-800 pointer-events-auto shadow-lg">
                   <X size={20} />
                 </button>
               </div>
@@ -1529,6 +2497,8 @@ export default function App() {
                   notifiedMatches={notifiedMatches}
                   currentUser={currentUser}
                   setCurrentUser={setCurrentUser}
+                  lang={lang}
+                  onSendEmail={isWorkspaceInitialized ? sendBetReceiptEmail : undefined}
                 />
               </div>
             </motion.div>
@@ -1542,6 +2512,19 @@ export default function App() {
           <MatchDetailsModal 
             match={selectedMatchDetails} 
             onClose={() => setSelectedMatchDetails(null)} 
+            favorites={favorites}
+            toggleFavorite={toggleFavorite}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showQuickBet && pendingBet && (
+          <QuickBetModal 
+            bet={pendingBet}
+            onConfirm={confirmQuickBet}
+            onCancel={() => { setShowQuickBet(false); setPendingBet(null); }}
+            lang={lang}
           />
         )}
       </AnimatePresence>
@@ -1575,28 +2558,28 @@ export default function App() {
       </AnimatePresence>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-slate-900 border-t border-slate-800 flex justify-around items-center pb-safe">
-        <button onClick={() => setCurrentView('main')} className={`flex flex-col items-center p-3 ${currentView === 'main' ? 'text-red-500' : 'text-slate-400'}`}>
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border-t border-blue-500/10 flex justify-around items-center pb-safe">
+        <button onClick={() => setCurrentView('main')} className={`flex flex-col items-center p-3 ${currentView === 'main' ? 'text-blue-500' : 'text-slate-400'}`}>
           <Home size={20} />
-          <span className="text-[10px] mt-1 font-bold">หน้าแรก</span>
+          <span className="text-[10px] mt-1 font-bold">{t('home')}</span>
         </button>
         <button onClick={() => setShowFishPrawnCrab(true)} className="flex flex-col items-center p-3 text-yellow-500">
           <Dices size={20} />
-          <span className="text-[10px] mt-1 font-bold">น้ำเต้าปูปลา</span>
+          <span className="text-[10px] mt-1 font-bold">{t('games')}</span>
         </button>
         <button onClick={() => setIsSlipOpen(!isSlipOpen)} className="flex flex-col items-center p-3 text-slate-400 relative">
           <Receipt size={20} />
           {bets.length > 0 && (
-            <span className="absolute top-1 right-2 w-4 h-4 bg-red-500 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
+            <span className="absolute top-1 right-2 w-4 h-4 bg-blue-400 text-slate-800 text-[10px] rounded-full flex items-center justify-center font-bold">
               {bets.length}
             </span>
           )}
-          <span className="text-[10px] mt-1 font-bold">บิลเดิมพัน</span>
+          <span className="text-[10px] mt-1 font-bold">{t('betslip')}</span>
         </button>
         {currentUser !== null ? (
           <>
             {(currentUser.role === 'admin' || currentUser.role === 'super_admin' || currentUser.role === 'manager' || currentUser.role === 'staff') && (
-              <button onClick={() => setCurrentView('admin')} className={`flex flex-col items-center p-3 ${currentView === 'admin' ? 'text-red-500' : 'text-slate-400'}`}>
+              <button onClick={() => setCurrentView('admin')} className={`flex flex-col items-center p-3 ${currentView === 'admin' ? 'text-blue-500' : 'text-slate-400'}`}>
                 <Activity size={20} />
                 <span className="text-[10px] mt-1 font-bold">แอดมิน</span>
               </button>
@@ -1608,11 +2591,11 @@ export default function App() {
               <Plus size={20} />
               <span className="text-[10px] mt-1 font-bold">เติมเงิน</span>
             </button>
-            <button className="flex flex-col items-center p-3 text-slate-300">
+            <button className="flex flex-col items-center p-3 text-slate-400">
               <User size={20} />
               <span className="text-[10px] mt-1 font-bold">{currentUser.credit.toLocaleString()} ฿</span>
             </button>
-            <button onClick={() => setCurrentUser(null)} className="flex flex-col items-center p-3 text-slate-400 hover:text-red-500">
+            <button onClick={() => setCurrentUser(null)} className="flex flex-col items-center p-3 text-slate-400 hover:text-blue-500">
               <LogOut size={20} />
               <span className="text-[10px] mt-1 font-bold">ออกระบบ</span>
             </button>
@@ -1686,21 +2669,21 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 overflow-hidden"
+        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/20 rounded-xl shadow-2xl z-50 overflow-hidden"
       >
-        <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-800/50">
-          <h3 className="text-lg font-bold text-white flex items-center gap-2">
-            {mode === 'login' ? <LogIn size={20} className="text-red-500" /> : <UserPlus size={20} className="text-red-500" />}
+        <div className="p-4 border-b border-blue-500/10 flex justify-between items-center bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50">
+          <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+            {mode === 'login' ? <LogIn size={20} className="text-blue-500" /> : <UserPlus size={20} className="text-blue-500" />}
             {mode === 'login' ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก'}
           </h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-800 transition-colors">
             <X size={20} />
           </button>
         </div>
         
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {error && (
-            <div className="p-3 bg-red-500/10 border border-red-500/50 rounded text-red-500 text-sm text-center">
+            <div className="p-3 bg-blue-400/10 border border-blue-400/50 rounded text-blue-500 text-sm text-center">
               {error}
             </div>
           )}
@@ -1712,7 +2695,7 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-white focus:outline-none focus:border-red-500 transition-colors"
+              className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded p-3 text-slate-800 focus:outline-none focus:border-blue-400 transition-colors"
               placeholder="08xxxxxxxx"
             />
           </div>
@@ -1724,19 +2707,19 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-white focus:outline-none focus:border-red-500 transition-colors"
+              className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded p-3 text-slate-800 focus:outline-none focus:border-blue-400 transition-colors"
               placeholder="••••••••"
             />
           </div>
           
           {mode === 'register' && (
             <div>
-              <label className="block text-sm font-bold text-slate-400 mb-1">ไอดี Line <span className="text-xs text-slate-500 font-normal">(แนะนำ)</span></label>
+              <label className="block text-sm font-bold text-slate-400 mb-1">ไอดี Line <span className="text-xs text-slate-400 font-normal">(แนะนำ)</span></label>
               <input 
                 type="text" 
                 value={lineId}
                 onChange={(e) => setLineId(e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-white focus:outline-none focus:border-red-500 transition-colors"
+                className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded p-3 text-slate-800 focus:outline-none focus:border-blue-400 transition-colors"
                 placeholder="Line ID ของคุณ"
               />
             </div>
@@ -1745,7 +2728,7 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
           <button 
             type="submit" 
             disabled={loading}
-            className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded font-bold transition-colors shadow-[0_0_15px_rgba(220,38,38,0.4)] disabled:opacity-50 mt-4"
+            className="w-full py-3 bg-blue-500 hover:bg-sky-700 text-slate-800 rounded font-bold transition-colors shadow-[0_0_15px_rgba(220,38,38,0.4)] disabled:opacity-50 mt-4"
           >
             {loading ? 'กำลังดำเนินการ...' : (mode === 'login' ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก')}
           </button>
@@ -1755,7 +2738,7 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
             <button 
               type="button" 
               onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
-              className="text-red-500 font-bold hover:underline"
+              className="text-blue-500 font-bold hover:underline"
             >
               {mode === 'login' ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ'}
             </button>
@@ -2070,18 +3053,18 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           animate={{ opacity: 1, y: 0 }}
           className="max-w-md w-full"
         >
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl">
+          <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl p-8 shadow-2xl">
             <div className="flex justify-center mb-6">
-              <div className="w-16 h-16 bg-red-500/10 rounded-2xl flex items-center justify-center border border-red-500/20">
-                <User size={32} className="text-red-500" />
+              <div className="w-16 h-16 bg-blue-400/10 rounded-2xl flex items-center justify-center border border-blue-400/20">
+                <User size={32} className="text-blue-500" />
               </div>
             </div>
-            <h2 className="text-2xl font-bold text-white text-center mb-2">Admin Authentication</h2>
+            <h2 className="text-2xl font-bold text-slate-800 text-center mb-2">Admin Authentication</h2>
             <p className="text-slate-400 text-center mb-8 text-sm">กรุณากรอกรหัสผ่านเพื่อเข้าสู่ระบบหลังบ้าน</p>
             
             <div className="space-y-4">
               <div className="relative">
-                <LogIn className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
+                <LogIn className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                 <input 
                   type="password" 
                   value={adminPass}
@@ -2089,7 +3072,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && adminPass === 'Bankk2599++') setAdminAuth(true);
                   }}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-10 pr-4 py-3 text-white focus:ring-2 focus:ring-red-500 outline-none transition-all"
+                  className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl pl-10 pr-4 py-3 text-slate-800 focus:ring-2 focus:ring-red-500 outline-none transition-all"
                   placeholder="รหัสผ่าน Admin"
                 />
               </div>
@@ -2101,13 +3084,13 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                     toast.error('รหัสผ่านไม่ถูกต้อง');
                   }
                 }}
-                className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20"
+                className="w-full py-3 bg-blue-500 hover:bg-sky-700 text-slate-800 rounded-xl font-bold transition-all shadow-lg shadow-sky-600/20"
               >
                 เข้าสู่ระบบ
               </button>
               <button 
                 onClick={onBack}
-                className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-all"
+                className="w-full py-3 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md hover:bg-slate-100 text-slate-400 rounded-xl font-bold transition-all"
               >
                 กลับหน้าหลัก
               </button>
@@ -2119,32 +3102,32 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 flex text-slate-300">
+    <div className="min-h-screen bg-slate-950 flex text-slate-400">
       {/* Sidebar */}
-      <aside className={`${sidebarOpen ? 'w-64' : 'w-20'} bg-slate-900 border-r border-slate-800 transition-all duration-300 flex flex-col z-50`}>
-        <div className="p-6 flex items-center gap-3 border-b border-slate-800">
-          <div className="w-8 h-8 bg-red-600 rounded-lg flex items-center justify-center shrink-0">
-            <Trophy size={18} className="text-white" />
+      <aside className={`${sidebarOpen ? 'w-64' : 'w-20'} bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border-r border-blue-500/10 transition-all duration-300 flex flex-col z-50`}>
+        <div className="p-6 flex items-center gap-3 border-b border-blue-500/10">
+          <div className="w-8 h-8 bg-blue-500 rounded-lg flex items-center justify-center shrink-0">
+            <Trophy size={18} className="text-slate-800" />
           </div>
-          {sidebarOpen && <span className="font-bold text-white truncate">ADMIN PANEL</span>}
+          {sidebarOpen && <span className="font-bold text-slate-800 truncate">ADMIN PANEL</span>}
         </div>
 
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
           {loading ? (
             <div className="flex flex-col gap-4 p-4">
               {[1, 2, 3, 4, 5].map(i => (
-                <div key={i} className="h-10 w-full bg-slate-800 rounded-xl animate-pulse" />
+                <div key={i} className="h-10 w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-xl animate-pulse" />
               ))}
             </div>
           ) : (
             <>
               {permissions.length === 0 && (
-                <div className="p-4 text-xs text-slate-500 text-center italic bg-slate-800/50 rounded-xl mb-4">
+                <div className="p-4 text-xs text-slate-400 text-center italic bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 rounded-xl mb-4">
                   ไม่พบสิทธิ์การใช้งาน <br/>
                   กรุณาติดต่อ Super Admin
                   <button 
                     onClick={fetchData}
-                    className="mt-2 w-full py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg flex items-center justify-center gap-2"
+                    className="mt-2 w-full py-2 bg-slate-100 hover:bg-slate-600 text-slate-800 rounded-lg flex items-center justify-center gap-2"
                   >
                     <RefreshCw size={14} /> รีเฟรช
                   </button>
@@ -2153,7 +3136,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               {hasPermission('dashboard') && (
                 <button 
                   onClick={() => setActiveTab('dashboard')}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'dashboard' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'dashboard' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20 border-white' : 'hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border-transparent'}`}
                 >
                   <LayoutDashboard size={20} />
                   {sidebarOpen && <span className="font-medium">แดชบอร์ด</span>}
@@ -2162,7 +3145,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               {hasPermission('users') && (
                 <button 
                   onClick={() => setActiveTab('users')}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'users' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'users' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20 border-white' : 'hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border-transparent'}`}
                 >
                   <Users size={20} />
                   {sidebarOpen && <span className="font-medium">สมาชิก</span>}
@@ -2171,7 +3154,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               {hasPermission('transactions') && (
                 <button 
                   onClick={() => setActiveTab('transactions')}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'transactions' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'transactions' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20 border-white' : 'hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border-transparent'}`}
                 >
                   <Landmark size={20} />
                   {sidebarOpen && <span className="font-medium">ฝาก-ถอน</span>}
@@ -2181,17 +3164,17 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               {hasPermission('bets') && (
                 <button 
                   onClick={() => setActiveTab('bets')}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'bets' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'bets' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20 border-white' : 'hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border-transparent'}`}
                 >
                   <Ticket size={20} />
                   {sidebarOpen && <span className="font-medium">บิลเดิมพัน</span>}
-                  {stats.pendingBets > 0 && <span className="ml-auto bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">{stats.pendingBets}</span>}
+                  {stats.pendingBets > 0 && <span className="ml-auto bg-blue-400 text-slate-800 text-[10px] font-bold px-1.5 py-0.5 rounded-full">{stats.pendingBets}</span>}
                 </button>
               )}
               {hasPermission('matches') && (
                 <button 
                   onClick={() => setActiveTab('matches')}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'matches' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'matches' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20 border-white' : 'hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border-transparent'}`}
                 >
                   <Activity size={20} />
                   {sidebarOpen && <span className="font-medium">คู่แข่งขัน</span>}
@@ -2200,7 +3183,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               {hasPermission('promotions') && (
                 <button 
                   onClick={() => setActiveTab('promotions')}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'promotions' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'promotions' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20 border-white' : 'hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border-transparent'}`}
                 >
                   <Gift size={20} />
                   {sidebarOpen && <span className="font-medium">โปรโมชั่น</span>}
@@ -2209,7 +3192,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               {hasPermission('reports') && (
                 <button 
                   onClick={() => setActiveTab('reports')}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'reports' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'reports' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20 border-white' : 'hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border-transparent'}`}
                 >
                   <BarChart3 size={20} />
                   {sidebarOpen && <span className="font-medium">รายงาน</span>}
@@ -2218,7 +3201,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               {hasPermission('admins') && (
                 <button 
                   onClick={() => setActiveTab('admins')}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'admins' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'admins' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20 border-white' : 'hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border-transparent'}`}
                 >
                   <Shield size={20} />
                   {sidebarOpen && <span className="font-medium">ผู้ดูแลระบบ</span>}
@@ -2227,7 +3210,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               {hasPermission('audit') && (
                 <button 
                   onClick={() => setActiveTab('audit')}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'audit' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'audit' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20 border-white' : 'hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border-transparent'}`}
                 >
                   <FileText size={20} />
                   {sidebarOpen && <span className="font-medium">Audit Log</span>}
@@ -2236,7 +3219,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               {hasPermission('settings') && (
                 <button 
                   onClick={() => setActiveTab('settings')}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'settings' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20 border-white' : 'hover:bg-slate-800 text-slate-400 border-transparent'}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'settings' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20 border-white' : 'hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border-transparent'}`}
                 >
                   <Settings size={20} />
                   {sidebarOpen && <span className="font-medium">ตั้งค่าระบบ</span>}
@@ -2246,10 +3229,10 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           )}
         </nav>
 
-        <div className="p-4 border-t border-slate-800">
+        <div className="p-4 border-t border-blue-500/10">
           <button 
             onClick={onBack}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-800 text-slate-400 transition-all"
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 transition-all"
           >
             <LogOut size={20} />
             {sidebarOpen && <span className="font-medium">ออกจากระบบ</span>}
@@ -2260,19 +3243,19 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
       {/* Main Content */}
       <main className="flex-1 flex flex-col h-screen overflow-hidden">
         {/* Header */}
-        <header className="h-16 bg-slate-900/50 backdrop-blur-md border-b border-slate-800 flex items-center justify-between px-6 shrink-0">
+        <header className="h-16 bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg/50 backdrop-blur-md border-b border-blue-500/10 flex items-center justify-between px-6 shrink-0">
           <button 
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-2 hover:bg-slate-800 rounded-lg transition-colors"
+            className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-lg transition-colors"
           >
             <Menu size={20} />
           </button>
           <div className="flex items-center gap-4">
             <div className="text-right hidden sm:block">
-              <div className="text-sm font-bold text-white">{currentUser.phone}</div>
-              <div className="text-[10px] text-red-500 uppercase font-bold tracking-widest">Administrator</div>
+              <div className="text-sm font-bold text-slate-800">{currentUser.phone}</div>
+              <div className="text-[10px] text-blue-500 uppercase font-bold tracking-widest">Administrator</div>
             </div>
-            <div className="w-10 h-10 bg-slate-800 rounded-full border border-slate-700 flex items-center justify-center">
+            <div className="w-10 h-10 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full border border-blue-500/20 flex items-center justify-center">
               <User size={20} className="text-slate-400" />
             </div>
           </div>
@@ -2283,7 +3266,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           {activeTab === 'dashboard' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
+                <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
                   <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-full -mr-12 -mt-12 transition-transform group-hover:scale-150 duration-500" />
                   <div className="flex items-center justify-between mb-4 relative z-10">
                     <div className="w-12 h-12 bg-blue-500/10 rounded-xl flex items-center justify-center border border-blue-500/20">
@@ -2291,10 +3274,10 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                     </div>
                   </div>
                   <div className="text-slate-400 text-sm font-medium mb-1 relative z-10">สมาชิกทั้งหมด</div>
-                  <div className="text-3xl font-bold text-white relative z-10">{stats.totalMembers.toLocaleString()}</div>
+                  <div className="text-3xl font-bold text-slate-800 relative z-10">{stats.totalMembers.toLocaleString()}</div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
+                <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
                   <div className="absolute top-0 right-0 w-24 h-24 bg-green-500/5 rounded-full -mr-12 -mt-12 transition-transform group-hover:scale-150 duration-500" />
                   <div className="flex items-center justify-between mb-4 relative z-10">
                     <div className="w-12 h-12 bg-green-500/10 rounded-xl flex items-center justify-center border border-green-500/20">
@@ -2305,18 +3288,18 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   <div className="text-3xl font-bold text-green-500 relative z-10">+{stats.todayDeposits.toLocaleString()} ฿</div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 w-24 h-24 bg-red-500/5 rounded-full -mr-12 -mt-12 transition-transform group-hover:scale-150 duration-500" />
+                <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-blue-400/5 rounded-full -mr-12 -mt-12 transition-transform group-hover:scale-150 duration-500" />
                   <div className="flex items-center justify-between mb-4 relative z-10">
-                    <div className="w-12 h-12 bg-red-500/10 rounded-xl flex items-center justify-center border border-red-500/20">
-                      <ArrowDownLeft size={24} className="text-red-500" />
+                    <div className="w-12 h-12 bg-blue-400/10 rounded-xl flex items-center justify-center border border-blue-400/20">
+                      <ArrowDownLeft size={24} className="text-blue-500" />
                     </div>
                   </div>
                   <div className="text-slate-400 text-sm font-medium mb-1 relative z-10">ถอนวันนี้</div>
-                  <div className="text-3xl font-bold text-red-500 relative z-10">-{stats.todayWithdrawals.toLocaleString()} ฿</div>
+                  <div className="text-3xl font-bold text-blue-500 relative z-10">-{stats.todayWithdrawals.toLocaleString()} ฿</div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
+                <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 p-6 rounded-2xl shadow-sm relative overflow-hidden group">
                   <div className="absolute top-0 right-0 w-24 h-24 bg-yellow-500/5 rounded-full -mr-12 -mt-12 transition-transform group-hover:scale-150 duration-500" />
                   <div className="flex items-center justify-between mb-4 relative z-10">
                     <div className="w-12 h-12 bg-yellow-500/10 rounded-xl flex items-center justify-center border border-yellow-500/20">
@@ -2324,17 +3307,17 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                     </div>
                   </div>
                   <div className="text-slate-400 text-sm font-medium mb-1 relative z-10">กำไรสุทธิ</div>
-                  <div className={`text-3xl font-bold relative z-10 ${stats.netProfit >= 0 ? 'text-green-500' : 'text-red-500'}`}>
+                  <div className={`text-3xl font-bold relative z-10 ${stats.netProfit >= 0 ? 'text-green-500' : 'text-blue-500'}`}>
                     {stats.netProfit.toLocaleString()} ฿
                   </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-6">
+                <div className="lg:col-span-2 bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl p-6">
                   <div className="flex items-center justify-between mb-6">
-                    <h3 className="font-bold text-white flex items-center gap-2">
-                      <BarChart3 size={18} className="text-red-500" />
+                    <h3 className="font-bold text-slate-800 flex items-center gap-2">
+                      <BarChart3 size={18} className="text-blue-500" />
                       ภาพรวมธุรกรรม (7 วันล่าสุด)
                     </h3>
                   </div>
@@ -2373,33 +3356,33 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   </div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-                  <div className="p-4 border-b border-slate-800 bg-slate-800/30 flex items-center justify-between">
-                    <h3 className="font-bold text-white flex items-center gap-2">
+                <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden">
+                  <div className="p-4 border-b border-blue-500/10 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30 flex items-center justify-between">
+                    <h3 className="font-bold text-slate-800 flex items-center gap-2">
                       <Star size={18} className="text-yellow-500" />
                       อันดับสมาชิก Top 6
                     </h3>
                   </div>
                   <div className="divide-y divide-slate-800">
                     {stats.topMembers?.map((member: any, idx: number) => (
-                      <div key={idx} className="p-4 flex items-center justify-between hover:bg-slate-800/50 transition-colors">
+                      <div key={idx} className="p-4 flex items-center justify-between hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 transition-colors">
                         <div className="flex items-center gap-3">
                           <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${
                             idx === 0 ? 'bg-yellow-500/20 text-yellow-500 border border-yellow-500/30' :
-                            idx === 1 ? 'bg-slate-300/20 text-slate-300 border border-slate-300/30' :
+                            idx === 1 ? 'bg-slate-300/20 text-slate-400 border border-slate-300/30' :
                             idx === 2 ? 'bg-orange-500/20 text-orange-500 border border-orange-500/30' :
-                            'bg-slate-800 text-slate-500'
+                            'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400'
                           }`}>
                             {idx + 1}
                           </div>
                           <div>
-                            <div className="text-sm font-bold text-white">{member.phone}</div>
-                            <div className="text-[10px] text-slate-500 uppercase">VIP Member</div>
+                            <div className="text-sm font-bold text-slate-800">{member.phone}</div>
+                            <div className="text-[10px] text-slate-400 uppercase">VIP Member</div>
                           </div>
                         </div>
                         <div className="text-right">
                           <div className="text-sm font-bold text-green-500">{member.total_deposit.toLocaleString()} ฿</div>
-                          <div className="text-[10px] text-slate-500 uppercase">ยอดฝากรวม</div>
+                          <div className="text-[10px] text-slate-400 uppercase">ยอดฝากรวม</div>
                         </div>
                       </div>
                     ))}
@@ -2408,65 +3391,65 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-                  <div className="p-4 border-b border-slate-800 bg-slate-800/30 flex items-center justify-between">
-                    <h3 className="font-bold text-white">บิลเดิมพัน LIVE</h3>
-                    <button onClick={() => setActiveTab('bets')} className="text-xs text-red-500 font-bold hover:underline">ดูทั้งหมด</button>
+                <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden">
+                  <div className="p-4 border-b border-blue-500/10 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30 flex items-center justify-between">
+                    <h3 className="font-bold text-slate-800">บิลเดิมพัน LIVE</h3>
+                    <button onClick={() => setActiveTab('bets')} className="text-xs text-blue-500 font-bold hover:underline">ดูทั้งหมด</button>
                   </div>
                   <div className="divide-y divide-slate-800">
                     {bets.slice(0, 5).map(bet => (
-                      <div key={bet.id} className="p-4 flex items-center justify-between hover:bg-slate-800/50 transition-colors">
+                      <div key={bet.id} className="p-4 flex items-center justify-between hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 transition-colors">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-slate-800 rounded-full flex items-center justify-center border border-slate-700">
-                            <Activity size={18} className="text-red-500 animate-pulse" />
+                          <div className="w-10 h-10 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full flex items-center justify-center border border-blue-500/20">
+                            <Activity size={18} className="text-blue-500 animate-pulse" />
                           </div>
                           <div>
-                            <div className="text-sm font-bold text-white">{bet.phone}</div>
-                            <div className="text-[10px] text-slate-500">{bet.match_data?.home} vs {bet.match_data?.away}</div>
+                            <div className="text-sm font-bold text-slate-800">{bet.phone}</div>
+                            <div className="text-[10px] text-slate-400">{bet.match_data?.home} vs {bet.match_data?.away}</div>
                           </div>
                         </div>
                         <div className="text-right">
-                          <div className="text-sm font-bold text-white">{bet.stake.toLocaleString()} ฿</div>
-                          <div className={`text-[10px] uppercase font-bold ${bet.odds < 0 ? 'text-red-500' : 'text-yellow-500'}`}>@{bet.odds}</div>
+                          <div className="text-sm font-bold text-slate-800">{bet.stake.toLocaleString()} ฿</div>
+                          <div className={`text-[10px] uppercase font-bold ${bet.odds < 0 ? 'text-blue-500' : 'text-yellow-500'}`}>@{bet.odds}</div>
                         </div>
                       </div>
                     ))}
-                    {bets.length === 0 && <div className="p-8 text-center text-slate-500 text-sm">ไม่มีบิลเดิมพันที่กำลังรอผล</div>}
+                    {bets.length === 0 && <div className="p-8 text-center text-slate-400 text-sm">ไม่มีบิลเดิมพันที่กำลังรอผล</div>}
                   </div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-                  <div className="p-4 border-b border-slate-800 bg-slate-800/30 flex items-center justify-between">
-                    <h3 className="font-bold text-white">ธุรกรรมรอดำเนินการ</h3>
-                    <button onClick={() => setActiveTab('transactions')} className="text-xs text-red-500 font-bold hover:underline">ดูทั้งหมด</button>
+                <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden">
+                  <div className="p-4 border-b border-blue-500/10 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30 flex items-center justify-between">
+                    <h3 className="font-bold text-slate-800">ธุรกรรมรอดำเนินการ</h3>
+                    <button onClick={() => setActiveTab('transactions')} className="text-xs text-blue-500 font-bold hover:underline">ดูทั้งหมด</button>
                   </div>
                   <div className="divide-y divide-slate-800">
                     {transactions.filter(t => t.status === 'pending').slice(0, 5).map(tx => (
-                      <div key={tx.id} className="p-4 flex items-center justify-between hover:bg-slate-800/50 transition-colors">
+                      <div key={tx.id} className="p-4 flex items-center justify-between hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 transition-colors">
                         <div className="flex items-center gap-3">
-                          <div className={`w-10 h-10 rounded-full flex items-center justify-center border ${tx.type === 'deposit' ? 'bg-green-500/10 border-green-500/20' : 'bg-red-500/10 border-red-500/20'}`}>
-                            {tx.type === 'deposit' ? <ArrowUpRight size={18} className="text-green-500" /> : <ArrowDownLeft size={18} className="text-red-500" />}
+                          <div className={`w-10 h-10 rounded-full flex items-center justify-center border ${tx.type === 'deposit' ? 'bg-green-500/10 border-green-500/20' : 'bg-blue-400/10 border-blue-400/20'}`}>
+                            {tx.type === 'deposit' ? <ArrowUpRight size={18} className="text-green-500" /> : <ArrowDownLeft size={18} className="text-blue-500" />}
                           </div>
                           <div>
-                            <div className="text-sm font-bold text-white">{tx.phone}</div>
-                            <div className="text-[10px] text-slate-500">{new Date(tx.created_at).toLocaleString('th-TH')}</div>
+                            <div className="text-sm font-bold text-slate-800">{tx.phone}</div>
+                            <div className="text-[10px] text-slate-400">{new Date(tx.created_at).toLocaleString('th-TH')}</div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <div className="text-right mr-4">
-                            <div className={`text-sm font-bold ${tx.type === 'deposit' ? 'text-green-500' : 'text-red-500'}`}>
+                            <div className={`text-sm font-bold ${tx.type === 'deposit' ? 'text-green-500' : 'text-blue-500'}`}>
                               {tx.amount.toLocaleString()} ฿
                             </div>
-                            <div className="text-[10px] text-slate-500 uppercase">{tx.type}</div>
+                            <div className="text-[10px] text-slate-400 uppercase">{tx.type}</div>
                           </div>
-                          <button onClick={() => handleApproveTrans(tx.id)} className="p-2 bg-green-500/10 text-green-500 hover:bg-green-500 rounded-lg transition-all hover:text-white">
+                          <button onClick={() => handleApproveTrans(tx.id)} className="p-2 bg-green-500/10 text-green-500 hover:bg-green-500 rounded-lg transition-all hover:text-slate-800">
                             <Check size={16} />
                           </button>
                         </div>
                       </div>
                     ))}
                     {transactions.filter(t => t.status === 'pending').length === 0 && (
-                      <div className="p-8 text-center text-slate-500 text-sm">ไม่มีรายการรอดำเนินการ</div>
+                      <div className="p-8 text-center text-slate-400 text-sm">ไม่มีรายการรอดำเนินการ</div>
                     )}
                   </div>
                 </div>
@@ -2477,33 +3460,33 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           {activeTab === 'users' && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
-                <div className="flex items-center gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                <div className="flex items-center gap-2 bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg p-1 rounded-xl border border-blue-500/10">
                   {['all', 'active', 'vip', 'banned'].map(f => (
                     <button 
                       key={f}
                       onClick={() => setUserFilter(f)}
-                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase transition-all ${userFilter === f ? 'bg-red-600 text-white shadow-lg shadow-red-600/20' : 'text-slate-500 hover:text-slate-300'}`}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase transition-all ${userFilter === f ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20' : 'text-slate-400 hover:text-slate-400'}`}
                     >
                       {f}
                     </button>
                   ))}
                 </div>
                 <div className="relative w-full sm:w-64">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                   <input 
                     type="text" 
                     placeholder="ค้นหาเบอร์โทรศัพท์..." 
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-red-500"
+                    className="w-full bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-xl pl-10 pr-4 py-2 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-red-500"
                   />
                 </div>
               </div>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+              <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden shadow-sm">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm text-slate-300">
-                    <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+                  <table className="w-full text-left text-sm text-slate-400">
+                    <thead className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
                       <tr>
                         <th className="px-6 py-4">สมาชิก</th>
                         <th className="px-6 py-4">เครดิต</th>
@@ -2515,15 +3498,15 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                     </thead>
                     <tbody className="divide-y divide-slate-800">
                       {users.filter(u => u.phone.includes(searchTerm)).map((user) => (
-                        <tr key={user.id} className="hover:bg-slate-800/30 transition-colors group">
+                        <tr key={user.id} className="hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30 transition-colors group">
                           <td className="px-6 py-4">
                             <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 bg-slate-800 rounded-full flex items-center justify-center border border-slate-700 group-hover:border-red-500/50 transition-colors">
-                                <User size={18} className="text-slate-500 group-hover:text-red-500" />
+                              <div className="w-10 h-10 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full flex items-center justify-center border border-blue-500/20 group-hover:border-blue-400/50 transition-colors">
+                                <User size={18} className="text-slate-400 group-hover:text-blue-500" />
                               </div>
                               <div>
-                                <div className="font-bold text-white">{user.phone}</div>
-                                <div className="text-[10px] text-slate-500">ID: #{user.id}</div>
+                                <div className="font-bold text-slate-800">{user.phone}</div>
+                                <div className="text-[10px] text-slate-400">ID: #{user.id}</div>
                               </div>
                             </div>
                           </td>
@@ -2532,9 +3515,9 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                           </td>
                           <td className="px-6 py-4">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                              user.status === 'banned' ? 'bg-red-500 text-white' : 
+                              user.status === 'banned' ? 'bg-blue-400 text-slate-800' : 
                               user.role === 'vip' ? 'bg-yellow-500/20 text-yellow-500 border border-yellow-500/30' :
-                              'bg-slate-800 text-slate-400 border border-slate-700'
+                              'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 border border-blue-500/20'
                             }`}>
                               {user.status === 'banned' ? 'BANNED' : user.role}
                             </span>
@@ -2542,29 +3525,29 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                           <td className="px-6 py-4">
                             <div className="text-xs">
                               <div className="text-green-500">ฝาก: 1,500 ฿</div>
-                              <div className="text-red-500">ถอน: 500 ฿</div>
+                              <div className="text-blue-500">ถอน: 500 ฿</div>
                             </div>
                           </td>
-                          <td className="px-6 py-4 text-xs text-slate-500">
+                          <td className="px-6 py-4 text-xs text-slate-400">
                             {new Date(user.created_at).toLocaleDateString('th-TH')}
                           </td>
                           <td className="px-6 py-4 text-right">
                             <div className="flex items-center justify-end gap-2">
-                              <button onClick={() => fetchUserDetails(user.id)} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-all">
+                              <button onClick={() => fetchUserDetails(user.id)} className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-lg text-slate-400 hover:text-slate-800 transition-all">
                                 <FileText size={16} />
                               </button>
                               {hasPermission('manage_users') && (
                                 <div className="flex items-center justify-end gap-2">
-                                  <button onClick={() => setAdjustingCredit(user)} className="p-2 hover:bg-slate-800 rounded-lg text-green-500 hover:text-green-400 transition-all" title="ปรับเครดิต">
+                                  <button onClick={() => setAdjustingCredit(user)} className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-lg text-green-500 hover:text-green-400 transition-all" title="ปรับเครดิต">
                                     <CreditCard size={16} />
                                   </button>
-                                  <button onClick={() => setResettingUser(user)} className="p-2 hover:bg-slate-800 rounded-lg text-blue-500 hover:text-blue-400 transition-all" title="รีเซ็ทรหัสผ่าน">
+                                  <button onClick={() => setResettingUser(user)} className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-lg text-blue-500 hover:text-blue-400 transition-all" title="รีเซ็ทรหัสผ่าน">
                                     <Shield size={16} />
                                   </button>
-                                  <button onClick={() => handleToggleBan(user)} className={`p-2 rounded-lg transition-all ${user.status === 'banned' ? 'bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-white' : 'bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white'}`} title={user.status === 'banned' ? 'ปลดแบน' : 'แบน'}>
+                                  <button onClick={() => handleToggleBan(user)} className={`p-2 rounded-lg transition-all ${user.status === 'banned' ? 'bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-slate-800' : 'bg-blue-400/10 text-blue-500 hover:bg-blue-400 hover:text-slate-800'}`} title={user.status === 'banned' ? 'ปลดแบน' : 'แบน'}>
                                     {user.status === 'banned' ? <CheckCircle size={16} /> : <Ban size={16} />}
                                   </button>
-                                  <button onClick={() => fetchUserDetails(user.id)} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-all" title="รายละเอียด">
+                                  <button onClick={() => fetchUserDetails(user.id)} className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-lg text-slate-400 hover:text-slate-800 transition-all" title="รายละเอียด">
                                     <FileText size={16} />
                                   </button>
                                 </div>
@@ -2583,12 +3566,12 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           {activeTab === 'transactions' && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
-                <div className="flex items-center gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                <div className="flex items-center gap-2 bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg p-1 rounded-xl border border-blue-500/10">
                   {['pending', 'completed', 'rejected', 'all'].map(f => (
                     <button 
                       key={f}
                       onClick={() => setTransFilter(f)}
-                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase transition-all ${transFilter === f ? 'bg-red-600 text-white shadow-lg shadow-red-600/20' : 'text-slate-500 hover:text-slate-300'}`}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase transition-all ${transFilter === f ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20' : 'text-slate-400 hover:text-slate-400'}`}
                     >
                       {f}
                     </button>
@@ -2596,10 +3579,10 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                 </div>
               </div>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+              <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden shadow-sm">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm text-slate-300">
-                    <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+                  <table className="w-full text-left text-sm text-slate-400">
+                    <thead className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
                       <tr>
                         <th className="px-6 py-4">ผู้ใช้งาน</th>
                         <th className="px-6 py-4">ประเภท</th>
@@ -2612,44 +3595,44 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                     </thead>
                     <tbody className="divide-y divide-slate-800">
                       {transactions.map((tx) => (
-                        <tr key={tx.id} className="hover:bg-slate-800/30 transition-colors">
+                        <tr key={tx.id} className="hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30 transition-colors">
                           <td className="px-6 py-4">
-                            <div className="font-bold text-white">{tx.phone}</div>
-                            <div className="text-[10px] text-slate-500">{new Date(tx.created_at).toLocaleString('th-TH')}</div>
+                            <div className="font-bold text-slate-800">{tx.phone}</div>
+                            <div className="text-[10px] text-slate-400">{new Date(tx.created_at).toLocaleString('th-TH')}</div>
                           </td>
                           <td className="px-6 py-4">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${tx.type === 'deposit' ? 'text-green-500 bg-green-500/10' : 'text-red-500 bg-red-500/10'}`}>
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${tx.type === 'deposit' ? 'text-green-500 bg-green-500/10' : 'text-blue-500 bg-blue-400/10'}`}>
                               {tx.type === 'deposit' ? 'ฝากเงิน' : 'ถอนเงิน'}
                             </span>
                           </td>
-                          <td className={`px-6 py-4 font-bold ${tx.type === 'deposit' ? 'text-green-500' : 'text-red-500'}`}>
+                          <td className={`px-6 py-4 font-bold ${tx.type === 'deposit' ? 'text-green-500' : 'text-blue-500'}`}>
                             {tx.amount.toLocaleString()} ฿
                           </td>
                           <td className="px-6 py-4">
                             <div className="text-xs">
-                              <div className="text-white font-medium">{tx.method === 'bank_transfer' ? 'โอนผ่านธนาคาร' : 'QR Code'}</div>
-                              <div className="text-slate-500 text-[10px]">กสิกรไทย (KBANK)</div>
+                              <div className="text-slate-800 font-medium">{tx.method === 'bank_transfer' ? 'โอนผ่านธนาคาร' : 'QR Code'}</div>
+                              <div className="text-slate-400 text-[10px]">กสิกรไทย (KBANK)</div>
                             </div>
                           </td>
                           <td className="px-6 py-4">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                               tx.status === 'completed' ? 'bg-green-500/20 text-green-500' :
-                              tx.status === 'rejected' ? 'bg-red-500/20 text-red-500' :
+                              tx.status === 'rejected' ? 'bg-blue-400/20 text-blue-500' :
                               'bg-yellow-500/20 text-yellow-500'
                             }`}>
                               {tx.status}
                             </span>
                           </td>
-                          <td className="px-6 py-4 text-xs text-slate-500">
+                          <td className="px-6 py-4 text-xs text-slate-400">
                             {tx.operator_phone || '-'}
                           </td>
                           <td className="px-6 py-4 text-right">
                             {tx.status === 'pending' && hasPermission('manage_transactions') && (
                               <div className="flex items-center justify-end gap-2">
-                                <button onClick={() => handleApproveTrans(tx.id)} className="p-2 bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-white rounded-lg transition-all">
+                                <button onClick={() => handleApproveTrans(tx.id)} className="p-2 bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-slate-800 rounded-lg transition-all">
                                   <Check size={16} />
                                 </button>
-                                <button className="p-2 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded-lg transition-all">
+                                <button className="p-2 bg-blue-400/10 text-blue-500 hover:bg-blue-400 hover:text-slate-800 rounded-lg transition-all">
                                   <X size={16} />
                                 </button>
                               </div>
@@ -2667,12 +3650,12 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           {activeTab === 'bets' && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
-                <div className="flex items-center gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                <div className="flex items-center gap-2 bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg p-1 rounded-xl border border-blue-500/10">
                   {['pending', 'won', 'lost', 'all'].map(f => (
                     <button 
                       key={f}
                       onClick={() => setBetFilter(f)}
-                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase transition-all ${betFilter === f ? 'bg-red-600 text-white shadow-lg shadow-red-600/20' : 'text-slate-500 hover:text-slate-300'}`}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold uppercase transition-all ${betFilter === f ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20' : 'text-slate-400 hover:text-slate-400'}`}
                     >
                       {f}
                     </button>
@@ -2680,10 +3663,10 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                 </div>
               </div>
 
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+              <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden shadow-sm">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm text-slate-300">
-                    <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+                  <table className="w-full text-left text-sm text-slate-400">
+                    <thead className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
                       <tr>
                         <th className="px-6 py-4">ผู้ใช้งาน/เวลา</th>
                         <th className="px-6 py-4">รายละเอียดการเดิมพัน</th>
@@ -2696,22 +3679,22 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                     </thead>
                     <tbody className="divide-y divide-slate-800">
                       {bets.map((bet) => (
-                        <tr key={bet.id} className="hover:bg-slate-800/30 transition-colors">
+                        <tr key={bet.id} className="hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30 transition-colors">
                           <td className="px-6 py-4">
-                            <div className="font-bold text-white">{bet.phone}</div>
-                            <div className="text-[10px] text-slate-500">{new Date(bet.created_at).toLocaleString('th-TH')}</div>
+                            <div className="font-bold text-slate-800">{bet.phone}</div>
+                            <div className="text-[10px] text-slate-400">{new Date(bet.created_at).toLocaleString('th-TH')}</div>
                           </td>
                           <td className="px-6 py-4">
                             <div className="text-xs">
-                              <div className="text-white font-bold">{bet.match_data?.home} vs {bet.match_data?.away}</div>
-                              <div className="text-slate-500">{bet.match_data?.leagueName}</div>
-                              <div className="text-red-500 font-medium mt-1">เลือก: {bet.match_data?.selection} ({bet.match_data?.hdp || bet.match_data?.ou})</div>
+                              <div className="text-slate-800 font-bold">{bet.match_data?.home} vs {bet.match_data?.away}</div>
+                              <div className="text-slate-400">{bet.match_data?.leagueName}</div>
+                              <div className="text-blue-500 font-medium mt-1">เลือก: {bet.match_data?.selection} ({bet.match_data?.hdp || bet.match_data?.ou})</div>
                             </div>
                           </td>
-                          <td className="px-6 py-4 font-bold text-white">
+                          <td className="px-6 py-4 font-bold text-slate-800">
                             {bet.stake.toLocaleString()} ฿
                           </td>
-                          <td className={`px-6 py-4 font-bold ${bet.odds < 0 ? 'text-red-500' : 'text-yellow-500'}`}>
+                          <td className={`px-6 py-4 font-bold ${bet.odds < 0 ? 'text-blue-500' : 'text-yellow-500'}`}>
                             @{bet.odds}
                           </td>
                           <td className="px-6 py-4 font-bold text-green-500">
@@ -2720,7 +3703,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                           <td className="px-6 py-4">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                               bet.status === 'won' ? 'bg-green-500/20 text-green-500' :
-                              bet.status === 'lost' ? 'bg-red-500/20 text-red-500' :
+                              bet.status === 'lost' ? 'bg-blue-400/20 text-blue-500' :
                               'bg-yellow-500/20 text-yellow-500'
                             }`}>
                               {bet.status}
@@ -2729,10 +3712,10 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                           <td className="px-6 py-4 text-right">
                             {bet.status === 'pending' && hasPermission('settle_bets') && (
                               <div className="flex items-center justify-end gap-2">
-                                <button onClick={() => handleSettleBet(bet.id, 'won')} className="p-2 bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-white rounded-lg transition-all" title="ชนะ">
+                                <button onClick={() => handleSettleBet(bet.id, 'won')} className="p-2 bg-green-500/10 text-green-500 hover:bg-green-500 hover:text-slate-800 rounded-lg transition-all" title="ชนะ">
                                   <CheckCircle size={16} />
                                 </button>
-                                <button onClick={() => handleSettleBet(bet.id, 'lost')} className="p-2 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded-lg transition-all" title="แพ้">
+                                <button onClick={() => handleSettleBet(bet.id, 'lost')} className="p-2 bg-blue-400/10 text-blue-500 hover:bg-blue-400 hover:text-slate-800 rounded-lg transition-all" title="แพ้">
                                   <XCircle size={16} />
                                 </button>
                               </div>
@@ -2750,9 +3733,9 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           {activeTab === 'promotions' && (
             <div className="space-y-6">
               <div className="flex justify-between items-center">
-                <h3 className="font-bold text-white text-xl">จัดการโปรโมชั่น</h3>
+                <h3 className="font-bold text-slate-800 text-xl">จัดการโปรโมชั่น</h3>
                 <div className="flex gap-4">
-                  <select value={promoCategoryFilter} onChange={e => setPromoCategoryFilter(e.target.value)} className="bg-slate-800 text-white p-2 rounded-lg text-sm">
+                  <select value={promoCategoryFilter} onChange={e => setPromoCategoryFilter(e.target.value)} className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-800 p-2 rounded-lg text-sm">
                     <option value="all">ทั้งหมด</option>
                     <option value="New User Bonus">New User Bonus</option>
                     <option value="Deposit Bonus">Deposit Bonus</option>
@@ -2760,7 +3743,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   </select>
                   <button 
                     onClick={() => { setNewPromo({ title: '', description: '', bonus_percent: 0, max_bonus: 0, turnover_req: 0 }); setShowPromoModal(true); }}
-                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-red-600/20"
+                    className="px-4 py-2 bg-blue-500 hover:bg-sky-700 text-slate-800 rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-sky-600/20"
                   >
                     <Plus size={18} />
                     เพิ่มโปรโมชั่น
@@ -2770,15 +3753,15 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {promotions.filter(p => promoCategoryFilter === 'all' || p.category === promoCategoryFilter).map(promo => (
-                  <div key={promo.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden group hover:border-red-500/50 transition-all">
-                    <div className="h-32 bg-slate-800 relative overflow-hidden">
-                      <div className="absolute inset-0 bg-gradient-to-br from-red-600/20 to-transparent" />
+                  <div key={promo.id} className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden group hover:border-blue-400/50 transition-all">
+                    <div className="h-32 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md relative overflow-hidden">
+                      <div className="absolute inset-0 bg-gradient-to-br from-sky-600/20 to-transparent" />
                       <div className="absolute bottom-4 left-4">
-                        <h4 className="font-bold text-white text-lg">{promo.title}</h4>
-                        <div className="text-xs text-red-500 font-bold uppercase tracking-widest">Bonus {promo.bonus_percent}%</div>
+                        <h4 className="font-bold text-slate-800 text-lg">{promo.title}</h4>
+                        <div className="text-xs text-blue-500 font-bold uppercase tracking-widest">Bonus {promo.bonus_percent}%</div>
                       </div>
                       <div className="absolute top-4 right-4">
-                        <span className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${promo.status === 'active' ? 'bg-green-500 text-white' : 'bg-slate-700 text-slate-400'}`}>
+                        <span className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${promo.status === 'active' ? 'bg-green-500 text-slate-800' : 'bg-slate-100 text-slate-400'}`}>
                           {promo.status}
                         </span>
                       </div>
@@ -2786,13 +3769,13 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                     <div className="p-6 space-y-4">
                       <p className="text-sm text-slate-400 line-clamp-2">{promo.description}</p>
                       <div className="grid grid-cols-2 gap-4 text-xs">
-                        <div className="bg-slate-800/50 p-2 rounded-lg border border-slate-800">
-                          <div className="text-slate-500 mb-1">โบนัสสูงสุด</div>
-                          <div className="text-white font-bold">{promo.max_bonus.toLocaleString()} ฿</div>
+                        <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 p-2 rounded-lg border border-blue-500/10">
+                          <div className="text-slate-400 mb-1">โบนัสสูงสุด</div>
+                          <div className="text-slate-800 font-bold">{promo.max_bonus.toLocaleString()} ฿</div>
                         </div>
-                        <div className="bg-slate-800/50 p-2 rounded-lg border border-slate-800">
-                          <div className="text-slate-500 mb-1">เทิร์นโอเวอร์</div>
-                          <div className="text-white font-bold">{promo.turnover_req} เท่า</div>
+                        <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 p-2 rounded-lg border border-blue-500/10">
+                          <div className="text-slate-400 mb-1">เทิร์นโอเวอร์</div>
+                          <div className="text-slate-800 font-bold">{promo.turnover_req} เท่า</div>
                         </div>
                       </div>
                       <div className="flex gap-2 pt-2">
@@ -2801,7 +3784,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                             setNewPromo(promo);
                             setShowPromoModal(true);
                           }}
-                          className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-bold transition-all"
+                          className="flex-1 py-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md hover:bg-slate-100 text-slate-800 rounded-lg text-xs font-bold transition-all"
                         >
                           แก้ไข
                         </button>
@@ -2817,7 +3800,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                               fetchData();
                             }
                           }}
-                          className="py-2 px-3 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white rounded-lg transition-all"
+                          className="py-2 px-3 bg-blue-400/10 text-blue-500 hover:bg-blue-400 hover:text-slate-800 rounded-lg transition-all"
                         >
                           <Trash2 size={14} />
                         </button>
@@ -2850,73 +3833,73 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
 
           {activeTab === 'settings' && (
             <div className="max-w-4xl space-y-6">
-              <form onSubmit={handleSaveSettings} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-                <div className="p-6 border-b border-slate-800 bg-slate-800/30">
-                  <h3 className="font-bold text-white flex items-center gap-2">
-                    <Settings size={18} className="text-red-500" />
+              <form onSubmit={handleSaveSettings} className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden shadow-sm">
+                <div className="p-6 border-b border-blue-500/10 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30">
+                  <h3 className="font-bold text-slate-800 flex items-center gap-2">
+                    <Settings size={18} className="text-blue-500" />
                     ตั้งค่าระบบทั่วไป
                   </h3>
                 </div>
                 <div className="p-6 space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-500 uppercase">ชื่อเว็บไซต์</label>
+                      <label className="text-xs font-bold text-slate-400 uppercase">ชื่อเว็บไซต์</label>
                       <input 
                         type="text" 
                         value={settingsForm.site_name || ''}
                         onChange={(e) => setSettingsForm({...settingsForm, site_name: e.target.value})}
-                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                        className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-3 text-slate-800 outline-none focus:ring-2 focus:ring-red-500 transition-all"
                       />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-500 uppercase">ฝากขั้นต่ำ (฿)</label>
+                      <label className="text-xs font-bold text-slate-400 uppercase">ฝากขั้นต่ำ (฿)</label>
                       <input 
                         type="number" 
                         value={settingsForm.min_deposit || ''}
                         onChange={(e) => setSettingsForm({...settingsForm, min_deposit: e.target.value})}
-                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                        className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-3 text-slate-800 outline-none focus:ring-2 focus:ring-red-500 transition-all"
                       />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-500 uppercase">ถอนสูงสุดต่อครั้ง (฿)</label>
+                      <label className="text-xs font-bold text-slate-400 uppercase">ถอนสูงสุดต่อครั้ง (฿)</label>
                       <input 
                         type="number" 
                         value={settingsForm.max_withdrawal || ''}
                         onChange={(e) => setSettingsForm({...settingsForm, max_withdrawal: e.target.value})}
-                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                        className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-3 text-slate-800 outline-none focus:ring-2 focus:ring-red-500 transition-all"
                       />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-500 uppercase">เครดิตเริ่มต้นสมาชิกใหม่ (฿)</label>
+                      <label className="text-xs font-bold text-slate-400 uppercase">เครดิตเริ่มต้นสมาชิกใหม่ (฿)</label>
                       <input 
                         type="number" 
                         value={settingsForm.default_credit || ''}
                         onChange={(e) => setSettingsForm({...settingsForm, default_credit: e.target.value})}
-                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                        className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-3 text-slate-800 outline-none focus:ring-2 focus:ring-red-500 transition-all"
                       />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-xs font-bold text-slate-500 uppercase">โหมดปิดปรับปรุง</label>
+                      <label className="text-xs font-bold text-slate-400 uppercase">โหมดปิดปรับปรุง</label>
                       <div className="flex items-center gap-4 h-[50px]">
                         <button 
                           type="button"
                           onClick={() => setSettingsForm({...settingsForm, maintenance_mode: 'true'})}
-                          className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${settingsForm.maintenance_mode === 'true' ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-500'}`}
+                          className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${settingsForm.maintenance_mode === 'true' ? 'bg-blue-500 text-slate-800' : 'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400'}`}
                         >
                           เปิดใช้งาน
                         </button>
                         <button 
                           type="button"
                           onClick={() => setSettingsForm({...settingsForm, maintenance_mode: 'false'})}
-                          className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${settingsForm.maintenance_mode === 'false' ? 'bg-green-600 text-white' : 'bg-slate-800 text-slate-500'}`}
+                          className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${settingsForm.maintenance_mode === 'false' ? 'bg-green-600 text-slate-800' : 'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400'}`}
                         >
                           ปิดใช้งาน
                         </button>
                       </div>
                     </div>
                   </div>
-                  <div className="pt-4 border-t border-slate-800 flex justify-end">
-                    <button type="submit" className="px-8 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20">
+                  <div className="pt-4 border-t border-blue-500/10 flex justify-end">
+                    <button type="submit" className="px-8 py-3 bg-blue-500 hover:bg-sky-700 text-slate-800 rounded-xl font-bold transition-all shadow-lg shadow-sky-600/20">
                       บันทึกการตั้งค่า
                     </button>
                   </div>
@@ -2928,12 +3911,12 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           {activeTab === 'matches' && (
             <div className="space-y-6">
               <div className="flex justify-between items-center">
-                <h3 className="font-bold text-white text-xl">คู่แข่งขันที่กำลังเปิดรับเดิมพัน</h3>
+                <h3 className="font-bold text-slate-800 text-xl">คู่แข่งขันที่กำลังเปิดรับเดิมพัน</h3>
                 <div className="flex gap-2">
-                  <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2">
+                  <button className="px-4 py-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md hover:bg-slate-100 text-slate-800 rounded-xl font-bold text-sm transition-all flex items-center gap-2">
                     <Filter size={18} /> กรองข้อมูล
                   </button>
-                  <button onClick={fetchData} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-red-600/20">
+                  <button onClick={fetchData} className="px-4 py-2 bg-blue-500 hover:bg-sky-700 text-slate-800 rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-sky-600/20">
                     <RefreshCw size={18} /> รีเฟรช
                   </button>
                 </div>
@@ -2941,37 +3924,37 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               
               <div className="grid grid-cols-1 gap-4">
                 {leagues.map(league => (
-                  <div key={league.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-                    <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center gap-3">
+                  <div key={league.id} className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden">
+                    <div className="p-4 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 border-b border-blue-500/10 flex items-center gap-3">
                       <LeagueLogo src={league.logo} alt={league.name} fallback={league.name[0]} />
-                      <span className="font-bold text-white">{league.name}</span>
-                      <span className="ml-auto text-[10px] bg-slate-700 px-2 py-0.5 rounded text-slate-400 uppercase font-bold">{league.matches.length} คู่</span>
+                      <span className="font-bold text-slate-800">{league.name}</span>
+                      <span className="ml-auto text-[10px] bg-slate-100 px-2 py-0.5 rounded text-slate-400 uppercase font-bold">{league.matches.length} คู่</span>
                     </div>
                     <div className="divide-y divide-slate-800">
                       {league.matches.map(match => (
-                        <div key={match.id} className="p-4 flex items-center justify-between hover:bg-slate-800/20 transition-colors">
+                        <div key={match.id} className="p-4 flex items-center justify-between hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/20 transition-colors">
                           <div className="flex items-center gap-6 flex-1">
-                            <div className="text-xs text-slate-500 w-12">{match.time}</div>
+                            <div className="text-xs text-slate-400 w-12">{match.time}</div>
                             <div className="flex items-center gap-4 flex-1">
-                              <div className="flex items-center gap-2 flex-1 justify-end cursor-pointer hover:text-red-500" onClick={() => setSelectedTeam(match.home)}>
-                                <span className={`text-sm font-bold ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>{match.home}</span>
+                              <div className="flex items-center gap-2 flex-1 justify-end cursor-pointer hover:text-blue-500" onClick={() => setSelectedTeam(match.home)}>
+                                <span className={`text-sm font-bold ${match.isHomeFavorite ? 'text-blue-500' : 'text-slate-800'}`}>{match.home}</span>
                                 <TeamLogo name={match.home} className="w-6 h-6" />
                               </div>
-                              <div className="px-3 py-1 bg-slate-800 rounded font-mono font-bold text-yellow-500">
+                              <div className="px-3 py-1 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded  font-bold text-yellow-500">
                                 {match.isLive ? (match.score || '0-0') : 'VS'}
                               </div>
-                              <div className="flex items-center gap-2 flex-1 cursor-pointer hover:text-red-500" onClick={() => setSelectedTeam(match.away)}>
+                              <div className="flex items-center gap-2 flex-1 cursor-pointer hover:text-blue-500" onClick={() => setSelectedTeam(match.away)}>
                                 <TeamLogo name={match.away} className="w-6 h-6" />
-                                <span className={`text-sm font-bold ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>{match.away}</span>
+                                <span className={`text-sm font-bold ${match.isAwayFavorite ? 'text-blue-500' : 'text-slate-800'}`}>{match.away}</span>
                               </div>
                             </div>
                           </div>
                           <div className="flex items-center gap-4 ml-8">
                             <div className="text-right">
-                              <div className="text-[10px] text-slate-500 uppercase font-bold">HDP / OU</div>
-                              <div className="text-xs font-bold text-white">{match.hdp} / {match.ou}</div>
+                              <div className="text-[10px] text-slate-400 uppercase font-bold">HDP / OU</div>
+                              <div className="text-xs font-bold text-slate-800">{match.hdp} / {match.ou}</div>
                             </div>
-                            <button className="p-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-400 transition-all">
+                            <button className="p-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md hover:bg-slate-100 rounded-lg text-slate-400 transition-all">
                               <Settings size={16} />
                             </button>
                           </div>
@@ -2986,11 +3969,11 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
 
           {activeTab === 'reports' && (
             <div className="space-y-6">
-              <h3 className="font-bold text-white text-xl">รายงานสรุปผลการดำเนินงาน</h3>
+              <h3 className="font-bold text-slate-800 text-xl">รายงานสรุปผลการดำเนินงาน</h3>
               
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl">
-                  <div className="text-slate-500 text-xs font-bold uppercase mb-4">สัดส่วนการเดิมพัน</div>
+                <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 p-6 rounded-2xl">
+                  <div className="text-slate-400 text-xs font-bold uppercase mb-4">สัดส่วนการเดิมพัน</div>
                   <div className="h-[200px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
@@ -3017,13 +4000,13 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   </div>
                   <div className="flex justify-center gap-4 text-[10px] font-bold uppercase mt-2">
                     <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-green-500" /> ชนะ</div>
-                    <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-red-500" /> แพ้</div>
+                    <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-blue-400" /> แพ้</div>
                     <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-yellow-500" /> รอผล</div>
                   </div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl md:col-span-2">
-                  <div className="text-slate-500 text-xs font-bold uppercase mb-4">แนวโน้มกำไรรายเดือน</div>
+                <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 p-6 rounded-2xl md:col-span-2">
+                  <div className="text-slate-400 text-xs font-bold uppercase mb-4">แนวโน้มกำไรรายเดือน</div>
                   <div className="h-[200px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={[
@@ -3046,17 +4029,17 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {[
                   { title: 'รายงานการเงินละเอียด', icon: Wallet, color: 'text-blue-500' },
-                  { title: 'รายงานการเดิมพันแยกตามลีก', icon: Ticket, color: 'text-red-500' },
+                  { title: 'รายงานการเดิมพันแยกตามลีก', icon: Ticket, color: 'text-blue-500' },
                 ].map((report, idx) => (
-                  <button key={idx} className="bg-slate-900 border border-slate-800 p-6 rounded-2xl hover:border-red-500/50 transition-all text-left group flex items-center gap-6">
-                    <div className={`w-14 h-14 bg-slate-800 rounded-xl flex items-center justify-center border border-slate-700 group-hover:border-red-500/30 shrink-0`}>
+                  <button key={idx} className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 p-6 rounded-2xl hover:border-blue-400/50 transition-all text-left group flex items-center gap-6">
+                    <div className={`w-14 h-14 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-xl flex items-center justify-center border border-blue-500/20 group-hover:border-blue-400/30 shrink-0`}>
                       <report.icon size={28} className={report.color} />
                     </div>
                     <div>
-                      <div className="font-bold text-white mb-1 text-lg">{report.title}</div>
-                      <div className="text-sm text-slate-500">เรียกดูข้อมูลสรุปและส่งออกไฟล์ Excel/PDF สำหรับการตรวจสอบบัญชี</div>
+                      <div className="font-bold text-slate-800 mb-1 text-lg">{report.title}</div>
+                      <div className="text-sm text-slate-400">เรียกดูข้อมูลสรุปและส่งออกไฟล์ Excel/PDF สำหรับการตรวจสอบบัญชี</div>
                     </div>
-                    <ChevronRight className="ml-auto text-slate-600 group-hover:text-red-500 transition-colors" />
+                    <ChevronRight className="ml-auto text-slate-600 group-hover:text-blue-500 transition-colors" />
                   </button>
                 ))}
               </div>
@@ -3066,15 +4049,15 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           {activeTab === 'admins' && (
             <div className="space-y-6">
               <div className="flex justify-between items-center">
-                <h3 className="font-bold text-white text-xl">จัดการผู้ดูแลระบบและสิทธิ์การใช้งาน</h3>
-                <button onClick={() => setIsAddingAdmin(true)} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-red-600/20">
+                <h3 className="font-bold text-slate-800 text-xl">จัดการผู้ดูแลระบบและสิทธิ์การใช้งาน</h3>
+                <button onClick={() => setIsAddingAdmin(true)} className="px-4 py-2 bg-blue-500 hover:bg-sky-700 text-slate-800 rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-lg shadow-sky-600/20">
                   <Plus size={18} />
                   เพิ่ม Admin ใหม่
                 </button>
               </div>
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-                <table className="w-full text-left text-sm text-slate-300">
-                  <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+              <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden">
+                <table className="w-full text-left text-sm text-slate-400">
+                  <thead className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
                     <tr>
                       <th className="px-6 py-4">Admin</th>
                       <th className="px-6 py-4">บทบาท</th>
@@ -3085,17 +4068,17 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   </thead>
                   <tbody className="divide-y divide-slate-800">
                     {users.filter(u => u.role !== 'user').map(admin => (
-                      <tr key={admin.id} className="hover:bg-slate-800/30 transition-colors">
+                      <tr key={admin.id} className="hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30 transition-colors">
                         <td className="px-6 py-4">
-                          <div className="font-bold text-white">{admin.phone}</div>
-                          <div className="text-[10px] text-slate-500">ID: #{admin.id}</div>
+                          <div className="font-bold text-slate-800">{admin.phone}</div>
+                          <div className="text-[10px] text-slate-400">ID: #{admin.id}</div>
                         </td>
                         <td className="px-6 py-4">
                           <select 
                             value={admin.role}
                             onChange={(e) => handleUpdateRole(admin.id, e.target.value)}
                             disabled={admin.role === 'super_admin' && currentUser.phone !== admin.phone}
-                            className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs font-bold text-white outline-none focus:ring-1 focus:ring-red-500"
+                            className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded px-2 py-1 text-xs font-bold text-slate-800 outline-none focus:ring-1 focus:ring-red-500"
                           >
                             <option value="super_admin">Super Admin</option>
                             <option value="manager">Manager</option>
@@ -3109,16 +4092,16 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                             Active
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-xs text-slate-500">
+                        <td className="px-6 py-4 text-xs text-slate-400">
                           {new Date().toLocaleDateString('th-TH')}
                         </td>
                         <td className="px-6 py-4 text-right">
                           <div className="flex justify-end gap-2">
-                            <button className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-all">
+                            <button className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-lg text-slate-400 hover:text-slate-800 transition-all">
                               <Settings size={16} />
                             </button>
                             {currentUser.role === 'super_admin' && admin.phone !== currentUser.phone && (
-                              <button className="p-2 hover:bg-red-500/10 rounded-lg text-red-500 hover:bg-red-500 hover:text-white transition-all">
+                              <button className="p-2 hover:bg-blue-400/10 rounded-lg text-blue-500 hover:bg-blue-400 hover:text-slate-800 transition-all">
                                 <Trash2 size={16} />
                               </button>
                             )}
@@ -3133,13 +4116,13 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           )}
 
           {activeTab === 'audit' && (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-              <div className="p-4 border-b border-slate-800 bg-slate-800/30">
-                <h3 className="font-bold text-white">Audit Log (ประวัติการทำงานของ Admin)</h3>
+            <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl overflow-hidden shadow-sm">
+              <div className="p-4 border-b border-blue-500/10 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30">
+                <h3 className="font-bold text-slate-800">Audit Log (ประวัติการทำงานของ Admin)</h3>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm text-slate-300">
-                  <thead className="bg-slate-800/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
+                <table className="w-full text-left text-sm text-slate-400">
+                  <thead className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 text-slate-400 uppercase text-[10px] font-bold tracking-widest">
                     <tr>
                       <th className="px-6 py-4">เวลา</th>
                       <th className="px-6 py-4">Admin</th>
@@ -3150,14 +4133,14 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   </thead>
                   <tbody className="divide-y divide-slate-800">
                     {auditLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-800/30 transition-colors">
-                        <td className="px-6 py-4 text-xs text-slate-500">
+                      <tr key={log.id} className="hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30 transition-colors">
+                        <td className="px-6 py-4 text-xs text-slate-400">
                           {new Date(log.created_at).toLocaleString('th-TH')}
                         </td>
-                        <td className="px-6 py-4 font-bold text-white">{log.admin_phone}</td>
+                        <td className="px-6 py-4 font-bold text-slate-800">{log.admin_phone}</td>
                         <td className="px-6 py-4">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            log.action.includes('BAN') ? 'bg-red-500/20 text-red-500' : 
+                            log.action.includes('BAN') ? 'bg-blue-400/20 text-blue-500' : 
                             log.action.includes('CREDIT') ? 'bg-green-500/20 text-green-500' : 
                             'bg-blue-500/20 text-blue-500'
                           }`}>
@@ -3174,7 +4157,7 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                     ))}
                     {auditLogs.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="px-6 py-12 text-center text-slate-500">ไม่พบประวัติการทำงาน</td>
+                        <td colSpan={5} className="px-6 py-12 text-center text-slate-400">ไม่พบประวัติการทำงาน</td>
                       </tr>
                     )}
                   </tbody>
@@ -3193,43 +4176,43 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden"
+              className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl w-full max-w-md overflow-hidden"
             >
-              <div className="p-6 border-b border-slate-800 flex items-center justify-between">
-                <h3 className="font-bold text-white">เพิ่มผู้ดูแลระบบใหม่</h3>
-                <button onClick={() => setIsAddingAdmin(false)} className="p-2 hover:bg-slate-800 rounded-full transition-colors">
+              <div className="p-6 border-b border-blue-500/10 flex items-center justify-between">
+                <h3 className="font-bold text-slate-800">เพิ่มผู้ดูแลระบบใหม่</h3>
+                <button onClick={() => setIsAddingAdmin(false)} className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full transition-colors">
                   <X size={20} />
                 </button>
               </div>
               <form onSubmit={handleAddAdmin} className="p-6 space-y-4">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase">เบอร์โทรศัพท์ (Username)</label>
+                  <label className="text-xs font-bold text-slate-400 uppercase">เบอร์โทรศัพท์ (Username)</label>
                   <input 
                     type="text" 
                     value={newAdminPhone}
                     onChange={(e) => setNewAdminPhone(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                    className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-3 text-slate-800 outline-none focus:ring-2 focus:ring-red-500 transition-all"
                     placeholder="09XXXXXXXX"
                     required
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase">รหัสผ่าน</label>
+                  <label className="text-xs font-bold text-slate-400 uppercase">รหัสผ่าน</label>
                   <input 
                     type="password" 
                     value={newAdminPass}
                     onChange={(e) => setNewAdminPass(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                    className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-3 text-slate-800 outline-none focus:ring-2 focus:ring-red-500 transition-all"
                     placeholder="••••••••"
                     required
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase">บทบาท</label>
+                  <label className="text-xs font-bold text-slate-400 uppercase">บทบาท</label>
                   <select 
                     value={newAdminRole}
                     onChange={(e) => setNewAdminRole(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                    className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-3 text-slate-800 outline-none focus:ring-2 focus:ring-red-500 transition-all"
                   >
                     <option value="manager">Manager</option>
                     <option value="staff">Staff</option>
@@ -3240,13 +4223,13 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   <button 
                     type="button"
                     onClick={() => setIsAddingAdmin(false)}
-                    className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-all"
+                    className="flex-1 py-3 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md hover:bg-slate-100 text-slate-400 rounded-xl font-bold transition-all"
                   >
                     ยกเลิก
                   </button>
                   <button 
                     type="submit"
-                    className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20"
+                    className="flex-1 py-3 bg-blue-500 hover:bg-sky-700 text-slate-800 rounded-xl font-bold transition-all shadow-lg shadow-sky-600/20"
                   >
                     เพิ่ม Admin
                   </button>
@@ -3265,21 +4248,21 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden"
+              className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl w-full max-w-md overflow-hidden"
             >
-              <div className="p-6 border-b border-slate-800 flex items-center justify-between">
-                <h3 className="font-bold text-white">ปรับเครดิตสมาชิก</h3>
-                <button onClick={() => setAdjustingCredit(null)} className="p-2 hover:bg-slate-800 rounded-full transition-colors">
+              <div className="p-6 border-b border-blue-500/10 flex items-center justify-between">
+                <h3 className="font-bold text-slate-800">ปรับเครดิตสมาชิก</h3>
+                <button onClick={() => setAdjustingCredit(null)} className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full transition-colors">
                   <X size={20} />
                 </button>
               </div>
               <form onSubmit={handleUpdateCredit} className="p-6 space-y-4">
-                <div className="flex items-center gap-4 p-4 bg-slate-800/50 rounded-xl border border-slate-700">
-                  <div className="w-10 h-10 bg-slate-700 rounded-full flex items-center justify-center">
+                <div className="flex items-center gap-4 p-4 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 rounded-xl border border-blue-500/20">
+                  <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center">
                     <User size={20} className="text-slate-400" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-white">{adjustingCredit.phone}</div>
+                    <div className="text-sm font-bold text-slate-800">{adjustingCredit.phone}</div>
                     <div className="text-xs text-green-500">เครดิตปัจจุบัน: {adjustingCredit.credit.toLocaleString()} ฿</div>
                   </div>
                 </div>
@@ -3288,26 +4271,26 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   <button 
                     type="button"
                     onClick={() => setCreditType('add')}
-                    className={`py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${creditType === 'add' ? 'bg-green-600 text-white shadow-lg shadow-green-600/20' : 'bg-slate-800 text-slate-500'}`}
+                    className={`py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${creditType === 'add' ? 'bg-green-600 text-slate-800 shadow-lg shadow-green-600/20' : 'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400'}`}
                   >
                     <Plus size={18} /> เพิ่มเครดิต
                   </button>
                   <button 
                     type="button"
                     onClick={() => setCreditType('remove')}
-                    className={`py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${creditType === 'remove' ? 'bg-red-600 text-white shadow-lg shadow-red-600/20' : 'bg-slate-800 text-slate-500'}`}
+                    className={`py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${creditType === 'remove' ? 'bg-blue-500 text-slate-800 shadow-lg shadow-sky-600/20' : 'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400'}`}
                   >
                     <Minus size={18} /> ลดเครดิต
                   </button>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-2">จำนวนเงิน (฿)</label>
+                  <label className="block text-xs font-bold text-slate-400 uppercase mb-2">จำนวนเงิน (฿)</label>
                   <input 
                     type="number" 
                     value={creditAmount || ''}
                     onChange={(e) => setCreditAmount(Number(e.target.value))}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                    className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-3 text-slate-800 outline-none focus:ring-2 focus:ring-red-500 transition-all"
                     placeholder="0.00"
                     required
                   />
@@ -3317,13 +4300,13 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   <button 
                     type="button"
                     onClick={() => setAdjustingCredit(null)}
-                    className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-all"
+                    className="flex-1 py-3 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md hover:bg-slate-100 text-slate-400 rounded-xl font-bold transition-all"
                   >
                     ยกเลิก
                   </button>
                   <button 
                     type="submit"
-                    className={`flex-1 py-3 rounded-xl font-bold transition-all text-white shadow-lg ${creditType === 'add' ? 'bg-green-600 hover:bg-green-700 shadow-green-600/20' : 'bg-red-600 hover:bg-red-700 shadow-red-600/20'}`}
+                    className={`flex-1 py-3 rounded-xl font-bold transition-all text-slate-800 shadow-lg ${creditType === 'add' ? 'bg-green-600 hover:bg-green-700 shadow-green-600/20' : 'bg-blue-500 hover:bg-sky-700 shadow-sky-600/20'}`}
                   >
                     ยืนยันการปรับ
                   </button>
@@ -3342,19 +4325,19 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col"
+              className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col"
             >
-              <div className="p-6 border-b border-slate-800 flex items-center justify-between shrink-0">
+              <div className="p-6 border-b border-blue-500/10 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-slate-800 rounded-full flex items-center justify-center border border-slate-700">
+                  <div className="w-12 h-12 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full flex items-center justify-center border border-blue-500/20">
                     <User size={24} className="text-slate-400" />
                   </div>
                   <div>
-                    <h3 className="font-bold text-white text-xl">{selectedUserDetails.user.phone}</h3>
-                    <div className="text-xs text-slate-500">ID: #{selectedUserDetails.user.id} | สมัครเมื่อ: {new Date(selectedUserDetails.user.created_at).toLocaleDateString('th-TH')}</div>
+                    <h3 className="font-bold text-slate-800 text-xl">{selectedUserDetails.user.phone}</h3>
+                    <div className="text-xs text-slate-400">ID: #{selectedUserDetails.user.id} | สมัครเมื่อ: {new Date(selectedUserDetails.user.created_at).toLocaleDateString('th-TH')}</div>
                   </div>
                 </div>
-                <button onClick={() => setSelectedUserDetails(null)} className="p-2 hover:bg-slate-800 rounded-full transition-colors">
+                <button onClick={() => setSelectedUserDetails(null)} className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full transition-colors">
                   <X size={24} />
                 </button>
               </div>
@@ -3362,17 +4345,17 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               <div className="flex-1 overflow-y-auto p-6 space-y-8">
                 {/* Stats Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700">
-                    <div className="text-slate-500 text-xs font-bold uppercase mb-1">เครดิตคงเหลือ</div>
+                  <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 p-4 rounded-xl border border-blue-500/20">
+                    <div className="text-slate-400 text-xs font-bold uppercase mb-1">เครดิตคงเหลือ</div>
                     <div className="text-2xl font-bold text-green-500">{selectedUserDetails.user.credit.toLocaleString()} ฿</div>
                   </div>
-                  <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700">
-                    <div className="text-slate-500 text-xs font-bold uppercase mb-1">ยอดเดิมพันทั้งหมด</div>
-                    <div className="text-2xl font-bold text-white">{selectedUserDetails.bets.length} บิล</div>
+                  <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 p-4 rounded-xl border border-blue-500/20">
+                    <div className="text-slate-400 text-xs font-bold uppercase mb-1">ยอดเดิมพันทั้งหมด</div>
+                    <div className="text-2xl font-bold text-slate-800">{selectedUserDetails.bets.length} บิล</div>
                   </div>
-                  <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700">
-                    <div className="text-slate-500 text-xs font-bold uppercase mb-1">สถานะบัญชี</div>
-                    <div className={`text-2xl font-bold ${selectedUserDetails.user.status === 'banned' ? 'text-red-500' : 'text-blue-500'}`}>
+                  <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 p-4 rounded-xl border border-blue-500/20">
+                    <div className="text-slate-400 text-xs font-bold uppercase mb-1">สถานะบัญชี</div>
+                    <div className={`text-2xl font-bold ${selectedUserDetails.user.status === 'banned' ? 'text-blue-500' : 'text-blue-500'}`}>
                       {selectedUserDetails.user.status.toUpperCase()}
                     </div>
                   </div>
@@ -3380,28 +4363,28 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
 
                 {/* Tabs for Details */}
                 <div className="space-y-6">
-                  <div className="border-b border-slate-800 flex gap-8">
-                    <button className="pb-4 border-b-2 border-red-500 text-red-500 font-bold text-sm">ประวัติการเดิมพัน</button>
-                    <button className="pb-4 text-slate-500 font-bold text-sm hover:text-white transition-colors">ประวัติธุรกรรม</button>
-                    <button className="pb-4 text-slate-500 font-bold text-sm hover:text-white transition-colors">โปรโมชั่น</button>
+                  <div className="border-b border-blue-500/10 flex gap-8">
+                    <button className="pb-4 border-b-2 border-blue-400 text-blue-500 font-bold text-sm">ประวัติการเดิมพัน</button>
+                    <button className="pb-4 text-slate-400 font-bold text-sm hover:text-slate-800 transition-colors">ประวัติธุรกรรม</button>
+                    <button className="pb-4 text-slate-400 font-bold text-sm hover:text-slate-800 transition-colors">โปรโมชั่น</button>
                   </div>
 
                   <div className="space-y-4">
                     {selectedUserDetails.bets.map((bet: any) => (
-                      <div key={bet.id} className="bg-slate-800/30 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
+                      <div key={bet.id} className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/30 border border-blue-500/10 rounded-xl p-4 flex items-center justify-between">
                         <div>
-                          <div className="text-xs text-slate-500 mb-1">{new Date(bet.created_at).toLocaleString('th-TH')}</div>
-                          <div className="font-bold text-white">เดิมพัน: {bet.stake.toLocaleString()} ฿ | อัตราจ่าย: <span className={bet.odds < 0 ? 'text-red-500' : ''}>@{bet.odds}</span></div>
+                          <div className="text-xs text-slate-400 mb-1">{new Date(bet.created_at).toLocaleString('th-TH')}</div>
+                          <div className="font-bold text-slate-800">เดิมพัน: {bet.stake.toLocaleString()} ฿ | อัตราจ่าย: <span className={bet.odds < 0 ? 'text-blue-500' : ''}>@{bet.odds}</span></div>
                         </div>
                         <div className="text-right">
-                          <div className={`font-bold ${bet.status === 'win' ? 'text-green-500' : bet.status === 'loss' ? 'text-red-500' : 'text-blue-500'}`}>
+                          <div className={`font-bold ${bet.status === 'win' ? 'text-green-500' : bet.status === 'loss' ? 'text-blue-500' : 'text-blue-500'}`}>
                             {bet.status === 'win' ? `ชนะ: +${bet.potential_win.toLocaleString()} ฿` : bet.status === 'loss' ? 'แพ้' : 'รอผล'}
                           </div>
                         </div>
                       </div>
                     ))}
                     {selectedUserDetails.bets.length === 0 && (
-                      <div className="text-center py-8 text-slate-500">ไม่พบประวัติการเดิมพัน</div>
+                      <div className="text-center py-8 text-slate-400">ไม่พบประวัติการเดิมพัน</div>
                     )}
                   </div>
                 </div>
@@ -3419,28 +4402,28 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden"
+              className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl w-full max-w-md overflow-hidden"
             >
-              <div className="p-6 border-b border-slate-800 flex items-center justify-between">
-                <h3 className="font-bold text-white">รีเซ็ทรหัสผ่าน</h3>
-                <button onClick={() => setResettingUser(null)} className="p-2 hover:bg-slate-800 rounded-full transition-colors">
+              <div className="p-6 border-b border-blue-500/10 flex items-center justify-between">
+                <h3 className="font-bold text-slate-800">รีเซ็ทรหัสผ่าน</h3>
+                <button onClick={() => setResettingUser(null)} className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full transition-colors">
                   <X size={20} />
                 </button>
               </div>
               <form onSubmit={handleResetPassword} className="p-6 space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-2">เบอร์โทรศัพท์</label>
-                  <div className="bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-400 font-bold">
+                  <label className="block text-xs font-bold text-slate-400 uppercase mb-2">เบอร์โทรศัพท์</label>
+                  <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-3 text-slate-400 font-bold">
                     {resettingUser.phone}
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-2">รหัสผ่านใหม่</label>
+                  <label className="block text-xs font-bold text-slate-400 uppercase mb-2">รหัสผ่านใหม่</label>
                   <input 
                     type="text" 
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:ring-2 focus:ring-red-500 transition-all"
+                    className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-3 text-slate-800 outline-none focus:ring-2 focus:ring-red-500 transition-all"
                     placeholder="กรอกรหัสผ่านใหม่"
                     required
                   />
@@ -3449,14 +4432,14 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   <button 
                     type="button"
                     onClick={() => setResettingUser(null)}
-                    className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold transition-all"
+                    className="flex-1 py-3 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md hover:bg-slate-100 text-slate-400 rounded-xl font-bold transition-all"
                   >
                     ยกเลิก
                   </button>
                   <button 
                     type="submit"
                     disabled={resetLoading}
-                    className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all flex items-center justify-center gap-2"
+                    className="flex-1 py-3 bg-blue-500 hover:bg-sky-700 text-slate-800 rounded-xl font-bold transition-all flex items-center justify-center gap-2"
                   >
                     {resetLoading ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div> : 'ยืนยัน'}
                   </button>
@@ -3475,34 +4458,34 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden"
+              className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl w-full max-w-md overflow-hidden"
             >
-              <div className="p-6 border-b border-slate-800 flex items-center justify-between">
-                <h3 className="font-bold text-white">เพิ่มโปรโมชั่นใหม่</h3>
-                <button onClick={() => setShowPromoModal(false)} className="p-2 hover:bg-slate-800 rounded-full transition-colors">
+              <div className="p-6 border-b border-blue-500/10 flex items-center justify-between">
+                <h3 className="font-bold text-slate-800">เพิ่มโปรโมชั่นใหม่</h3>
+                <button onClick={() => setShowPromoModal(false)} className="p-2 hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full transition-colors">
                   <X size={20} />
                 </button>
               </div>
               <div className="p-6 space-y-4">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase">ชื่อโปรโมชั่น</label>
-                  <input type="text" className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white outline-none focus:ring-2 focus:ring-red-500" placeholder="เช่น โปรสมาชิกใหม่ 100%" />
+                  <label className="text-xs font-bold text-slate-400 uppercase">ชื่อโปรโมชั่น</label>
+                  <input type="text" className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-2 text-slate-800 outline-none focus:ring-2 focus:ring-red-500" placeholder="เช่น โปรสมาชิกใหม่ 100%" />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-500 uppercase">รายละเอียด</label>
-                  <textarea className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white outline-none focus:ring-2 focus:ring-red-500 h-24" placeholder="รายละเอียดโปรโมชั่น..." />
+                  <label className="text-xs font-bold text-slate-400 uppercase">รายละเอียด</label>
+                  <textarea className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-2 text-slate-800 outline-none focus:ring-2 focus:ring-red-500 h-24" placeholder="รายละเอียดโปรโมชั่น..." />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase">โบนัส (%)</label>
-                    <input type="number" className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white outline-none focus:ring-2 focus:ring-red-500" />
+                    <label className="text-xs font-bold text-slate-400 uppercase">โบนัส (%)</label>
+                    <input type="number" className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-2 text-slate-800 outline-none focus:ring-2 focus:ring-red-500" />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-500 uppercase">เทิร์นโอเวอร์ (เท่า)</label>
-                    <input type="number" className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white outline-none focus:ring-2 focus:ring-red-500" />
+                    <label className="text-xs font-bold text-slate-400 uppercase">เทิร์นโอเวอร์ (เท่า)</label>
+                    <input type="number" className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-2 text-slate-800 outline-none focus:ring-2 focus:ring-red-500" />
                   </div>
                 </div>
-                <button className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20 mt-4">
+                <button className="w-full py-3 bg-blue-500 hover:bg-sky-700 text-slate-800 rounded-xl font-bold transition-all shadow-lg shadow-sky-600/20 mt-4">
                   สร้างโปรโมชั่น
                 </button>
               </div>
@@ -3510,6 +4493,106 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
           </div>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+// --- Compact Standings Sidebar Widget ---
+function CompactStandingsWidget({ 
+  favoriteLeague, 
+  setFavoriteLeague, 
+  standings, 
+  loading,
+  setSearchQuery,
+  lang
+}: { 
+  favoriteLeague: { id: string, name: string }, 
+  setFavoriteLeague: (league: { id: string, name: string }) => void, 
+  standings: any[], 
+  loading: boolean,
+  setSearchQuery: (q: string) => void,
+  lang: 'th' | 'en'
+}) {
+  const [showSelector, setShowSelector] = useState(false);
+  const t = (key: keyof typeof TRANSLATIONS['th']) => (TRANSLATIONS[lang] as any)[key] || key;
+  const popularLeagues = [
+    { id: 'eng.1', name: 'English Premier League' },
+    { id: 'esp.1', name: 'La Liga' },
+    { id: 'ita.1', name: 'Serie A' },
+    { id: 'ger.1', name: 'Bundesliga' },
+    { id: 'fra.1', name: 'Ligue 1' },
+  ];
+
+  return (
+    <div className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-xl p-4 text-slate-800 shadow-lg mb-4">
+      <div className="flex justify-between items-center mb-3">
+        <div className="flex items-center gap-2">
+          <Trophy size={16} className="text-yellow-500" />
+          <span className="font-bold text-xs uppercase tracking-wider text-slate-400">{t('top5')}</span>
+        </div>
+        <button 
+          onClick={() => setShowSelector(!showSelector)}
+          className="text-xs px-2 py-1 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md hover:bg-slate-100 text-yellow-400 rounded flex items-center gap-1 font-medium transition-colors"
+        >
+          {favoriteLeague.name.replace('English ', '')} <ChevronDown size={12} />
+        </button>
+      </div>
+
+      {showSelector && (
+        <div className="mb-3 p-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-lg border border-blue-500/20 space-y-1">
+          <div className="text-[10px] font-bold text-slate-400 uppercase px-1">{t('selectFavLeague')}:</div>
+          {popularLeagues.map(l => (
+            <button
+              key={l.id}
+              onClick={() => {
+                setFavoriteLeague(l);
+                setShowSelector(false);
+              }}
+              className={`w-full text-left text-xs px-2 py-1 rounded transition-colors ${favoriteLeague.id === l.id ? 'bg-blue-500 text-slate-800 font-bold' : 'text-slate-400 hover:bg-slate-100'}`}
+            >
+              {l.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="py-6 flex justify-center">
+          <div className="w-5 h-5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin"></div>
+        </div>
+      ) : standings.length === 0 ? (
+        <div className="text-xs text-slate-400 text-center py-4">{t('noStandings')}</div>
+      ) : (
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-12 text-[10px] font-bold text-slate-400 uppercase px-2 pb-1 border-b border-blue-500/10">
+            <span className="col-span-2 text-center">{t('rank')}</span>
+            <span className="col-span-7">{t('team')}</span>
+            <span className="col-span-3 text-right">{t('points')}</span>
+          </div>
+          {standings.slice(0, 5).map((team: any, idx: number) => {
+            const rank = team.rank || team.position || (idx + 1);
+            const teamName = team.team || team.team_name || team.name;
+            const points = team.points ?? team.pts ?? 0;
+            return (
+              <div 
+                key={idx} 
+                onClick={() => setSearchQuery(teamName)}
+                className="grid grid-cols-12 items-center text-xs px-2 py-1.5 rounded hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md transition-colors cursor-pointer group"
+                title={`คลิกเพื่อค้นหาทีม ${teamName}`}
+              >
+                <span className={`col-span-2 text-center  font-bold ${rank === 1 ? 'text-yellow-400' : rank <= 4 ? 'text-blue-400' : 'text-slate-400'}`}>
+                  {rank}
+                </span>
+                <div className="col-span-7 flex items-center gap-2 truncate">
+                  <TeamLogo name={teamName} className="w-4 h-4 shrink-0" />
+                  <span className="truncate text-slate-600 font-medium group-hover:text-blue-400 transition-colors">{teamName}</span>
+                </div>
+                <span className="col-span-3 text-right  font-bold text-green-400">{points}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -3531,7 +4614,9 @@ function BetSlip({
   setHasNewFinishedBets,
   notifiedMatches,
   currentUser,
-  setCurrentUser
+  setCurrentUser,
+  lang,
+  onSendEmail
 }: {
   bets: SelectedBet[],
   removeBet: (id: string) => void,
@@ -3548,7 +4633,9 @@ function BetSlip({
   setHasNewFinishedBets: (val: boolean) => void,
   notifiedMatches: Set<string>,
   currentUser: User | null,
-  setCurrentUser: React.Dispatch<React.SetStateAction<User | null>>
+  setCurrentUser: React.Dispatch<React.SetStateAction<User | null>>,
+  lang: 'th' | 'en',
+  onSendEmail?: (bet: any) => void
 }) {
   const [showSuccess, setShowSuccess] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -3559,6 +4646,9 @@ function BetSlip({
   const [historyFilter, setHistoryFilter] = useState<'all' | 'win' | 'loss' | 'pending'>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+
+  const [historySearch, setHistorySearch] = useState("");
+  const t = (key: keyof typeof TRANSLATIONS['th']) => (TRANSLATIONS[lang] as any)[key] || key;
 
   const fetchHistory = async () => {
     if (!currentUser) return;
@@ -3582,9 +4672,21 @@ function BetSlip({
   const filteredHistory = betHistory.filter((item: any) => {
     const matchesStatus = historyFilter === 'all' || item.status === historyFilter;
     
+    // Search Filter
+    const q = historySearch.toLowerCase();
+    const matchesSearch = !historySearch || (
+      item.id.toLowerCase().includes(q) ||
+      (item.bets && item.bets.some((b: any) => 
+        b.match.home.toLowerCase().includes(q) || 
+        b.match.away.toLowerCase().includes(q) ||
+        b.selection.toLowerCase().includes(q)
+      )) ||
+      (item.date && item.date.toLowerCase().includes(q))
+    );
+
     // Parse date from "DD/MM/YYYY HH:mm:ss" or ISO string
     const dateStr = item.date || item.created_at;
-    if (!dateStr) return matchesStatus;
+    if (!dateStr) return matchesStatus && matchesSearch;
 
     let itemDate: Date;
     if (dateStr.includes('/')) {
@@ -3597,12 +4699,12 @@ function BetSlip({
     const matchesStartDate = !startDate || itemDate >= new Date(startDate);
     const matchesEndDate = !endDate || itemDate <= new Date(endDate);
     
-    return matchesStatus && matchesStartDate && matchesEndDate;
+    return matchesStatus && matchesSearch && matchesStartDate && matchesEndDate;
   });
 
   const handleSubmit = async () => {
     if (!currentUser) {
-      toast.error("กรุณาเข้าสู่ระบบก่อนวางเดิมพัน");
+      toast.error(t('loginRequired'));
       return;
     }
 
@@ -3643,7 +4745,7 @@ function BetSlip({
           setActiveTab('history');
         }, 2000);
       } else {
-        toast.error(data.error || "เกิดข้อผิดพลาด");
+        toast.error(data.error || t('errorOccurred'));
       }
     } catch (err) {
       toast.error("เกิดข้อผิดพลาดในการเชื่อมต่อ");
@@ -3654,10 +4756,10 @@ function BetSlip({
 
   return (
     <div 
-      className="bg-[#fef08a] text-slate-900 rounded-t-2xl md:rounded shadow-2xl relative pt-4 pb-6 px-4 font-mono paper-texture flex flex-col h-full"
-      style={{ backgroundImage: 'repeating-linear-gradient(transparent, transparent 27px, rgba(0,0,0,0.04) 28px)' }}
+      className="bg-white/80 backdrop-blur-2xl text-slate-900 rounded-t-3xl md:rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-white/60 relative pt-6 pb-6 px-5 flex flex-col h-full overflow-hidden"
     >
-      <div className="receipt-top z-10"></div>
+      {/* Decorative Glow */}
+      <div className="absolute top-0 right-0 w-64 h-64 bg-blue-400/10 rounded-full blur-3xl -mr-32 -mt-32 pointer-events-none"></div>
       
       {/* Success Overlay */}
       <AnimatePresence>
@@ -3666,7 +4768,7 @@ function BetSlip({
             initial={{ opacity: 0, scale: 0.8 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 1.1 }}
-            className="absolute inset-0 z-50 bg-[#fef08a]/90 backdrop-blur-sm flex flex-col items-center justify-center"
+            className="absolute inset-0 z-50 bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center"
           >
             <motion.div
               initial={{ scale: 0, rotate: -20 }}
@@ -3726,7 +4828,7 @@ function BetSlip({
                     setShowConfirm(false);
                     handleSubmit();
                   }}
-                  className="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 rounded transition-colors"
+                  className="flex-1 bg-blue-500 hover:bg-sky-700 text-slate-800 font-bold py-2.5 rounded transition-colors"
                 >
                   Confirm
                 </button>
@@ -3759,63 +4861,99 @@ function BetSlip({
         <div className="flex gap-2 mb-2 shrink-0">
           <button 
             onClick={() => { setActiveTab('current'); setSelectedHistory(null); }} 
-            className={`flex-1 py-1 text-xs font-bold rounded border border-slate-400 transition-colors ${activeTab === 'current' ? 'bg-slate-800 text-white' : 'bg-transparent text-slate-700 hover:bg-slate-200'}`}
+            className={`flex-1 py-1 text-xs font-bold rounded border border-slate-400 transition-colors ${activeTab === 'current' ? 'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-800' : 'bg-transparent text-slate-700 hover:bg-slate-200'}`}
           >
             บิลปัจจุบัน
           </button>
           <button 
             onClick={() => { setActiveTab('history'); setSelectedHistory(null); setHasNewFinishedBets(false); }} 
-            className={`flex-1 py-1 text-xs font-bold rounded border border-slate-400 transition-colors relative ${activeTab === 'history' ? 'bg-slate-800 text-white' : 'bg-transparent text-slate-700 hover:bg-slate-200'}`}
+            className={`flex-1 py-1 text-xs font-bold rounded border transition-colors relative ${activeTab === 'history' ? 'bg-white shadow-sm border-blue-500/30 text-blue-500' : 'bg-transparent text-slate-500 border-transparent hover:bg-white/50'}`}
           >
-            ประวัติ ({betHistory?.length || 0})
+            My Betslip ({betHistory?.length || 0})
             {hasNewFinishedBets && (
-              <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-600 rounded-full border-2 border-[#fef08a] animate-pulse shadow-sm"></span>
+              <span className="absolute -top-1 -right-1 w-3 h-3 bg-blue-500 rounded-full border-2 border-white animate-pulse shadow-sm"></span>
             )}
           </button>
         </div>
 
         <div className="flex-1 pr-1 overflow-y-auto scrollbar-hide">
+          {activeTab === 'history' && !selectedHistory && (
+            <div className="mb-4 px-1 space-y-4">
+              {/* Win/Loss Summary Chart */}
+              <div className="bg-white/60 rounded-xl border border-blue-500/10 p-4 shadow-sm">
+                <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">สรุปผลการเดิมพัน</h4>
+                <div className="h-40 w-full flex items-center justify-center">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={[
+                          { name: 'ชนะ (Won)', value: betHistory?.filter((h: any) => h.status === 'won').length || 0 },
+                          { name: 'แพ้ (Lost)', value: betHistory?.filter((h: any) => h.status === 'lost').length || 0 },
+                          { name: 'รอผล (Pending)', value: betHistory?.filter((h: any) => h.status === 'pending').length || 0 }
+                        ].map(d => ({ ...d, value: d.value || 0.1 }))} // Small value for visibility if 0
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={40}
+                        outerRadius={60}
+                        paddingAngle={5}
+                        dataKey="value"
+                      >
+                        <Cell key="win" fill="#10b981" />
+                        <Cell key="loss" fill="#ef4444" />
+                        <Cell key="pending" fill="#3b82f6" />
+                      </Pie>
+                      <RechartsTooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="flex flex-col gap-1 ml-4 shrink-0">
+                    <div className="flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
+                      <span className="text-[10px] font-bold text-slate-600">ชนะ: {betHistory?.filter((h: any) => h.status === 'won').length || 0}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-red-500"></div>
+                      <span className="text-[10px] font-bold text-slate-600">แพ้: {betHistory?.filter((h: any) => h.status === 'lost').length || 0}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="w-2 h-2 rounded-full bg-blue-500"></div>
+                      <span className="text-[10px] font-bold text-slate-600">รอผล: {betHistory?.filter((h: any) => h.status === 'pending').length || 0}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                <input 
+                  type="text" 
+                  placeholder={lang === 'th' ? "ค้นหาประวัติ..." : "Search history..."}
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg py-1.5 pl-8 pr-4 text-[10px] focus:outline-none focus:border-blue-400 transition-all"
+                />
+              </div>
+            </div>
+          )}
           {activeTab === 'current' ? (
             <>
               {bets.length === 0 ? (
-                <div className="py-12 text-center text-slate-500 flex flex-col items-center justify-center h-full">
+                <div className="py-12 text-center text-slate-400 flex flex-col items-center justify-center h-full">
                   <div className="relative mb-4">
                     <div className="absolute inset-0 bg-slate-400 rounded-full animate-ping opacity-20"></div>
                     <div className="bg-slate-200 p-4 rounded-full relative z-10 border-2 border-slate-300">
                       <Ticket size={48} className="text-slate-400 -rotate-12" />
                     </div>
                     <div className="absolute -top-2 -right-2 bg-white rounded-full p-1.5 shadow-sm border border-slate-300 z-20">
-                      <Plus size={16} className="text-slate-500" />
+                      <Plus size={16} className="text-slate-400" />
                     </div>
                   </div>
                   <h4 className="font-bold text-slate-700 text-lg mb-1">ยังไม่มีรายการกาบอล</h4>
-                  <p className="text-xs text-slate-500 max-w-[200px] leading-relaxed">
+                  <p className="text-xs text-slate-400 max-w-[200px] leading-relaxed">
                     เลือกคู่บอลที่สนใจจากรายการด้านซ้ายเพื่อเริ่มเดิมพัน
                   </p>
                 </div>
               ) : (
-                <div className="space-y-4 mb-6">
-                  <button 
-                    onClick={handleSubmit}
-                    disabled={bets.length === 0 || !stake || parseFloat(stake) <= 0}
-                    className="w-full bg-red-600 hover:bg-red-700 disabled:bg-slate-400 text-white font-sans font-bold text-sm py-2 rounded shadow-md transition-colors flex items-center justify-center gap-2"
-                  >
-                    <CheckCircle2 size={16} /> เดิมพันทั้งหมด
-                  </button>
-
-                  {bets.length > 0 && (
-                    <div className="bg-white/50 p-3 rounded border border-slate-300 space-y-2 text-sm">
-                      <div className="flex justify-between items-center">
-                        <span className="font-bold text-slate-700">อัตราจ่ายรวม:</span>
-                        <span className="font-bold text-green-700 text-lg">@{totalOdds}</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="font-bold text-slate-700">ยอดที่คาดว่าจะได้รับ:</span>
-                        <span className="font-bold text-red-600 text-lg">{potentialWin} ฿</span>
-                      </div>
-                    </div>
-                  )}
-
+                <div className="space-y-4">
                   <div 
                     className="flex justify-between items-center text-sm font-bold border-b border-slate-400 pb-2 cursor-pointer hover:bg-black/5 p-1 rounded transition-colors"
                     onClick={() => setIsBetsCollapsed(!isBetsCollapsed)}
@@ -3827,7 +4965,7 @@ function BetSlip({
                     <div className="flex items-center gap-3">
                       <button 
                         onClick={(e) => { e.stopPropagation(); clearAllBets(); }}
-                        className="text-xs text-red-600 hover:text-red-800 flex items-center gap-1 transition-colors bg-white/50 px-2 py-1 rounded"
+                        className="text-xs text-sky-600 hover:text-red-800 flex items-center gap-1 transition-colors bg-white/50 px-2 py-1 rounded"
                       >
                         <Trash2 size={12} /> ล้างทั้งหมด
                       </button>
@@ -3840,19 +4978,19 @@ function BetSlip({
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
-                      className=""
+                      className="divide-y divide-blue-500/5"
                     >
                       {bets.map((bet: SelectedBet) => (
                         <motion.div 
                           key={bet.matchId}
-                          initial={{ opacity: 0, x: -20 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: 20 }}
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, scale: 0.9 }}
                           className="relative border-b border-dashed border-slate-300 pb-3 pt-2"
                         >
                           <button 
                             onClick={() => removeBet(bet.matchId)}
-                            className="absolute -left-2 top-1 text-red-500 hover:text-red-700 bg-[#fef08a] p-1 z-20 rounded-full"
+                            className="absolute -left-2 top-1 text-blue-500 hover:text-sky-700 bg-white p-1 z-20 rounded-full shadow-sm"
                           >
                             <X size={16} />
                           </button>
@@ -3860,34 +4998,34 @@ function BetSlip({
                           {isBetsCollapsed ? (
                             <div className="pl-5 flex justify-between items-center text-xs">
                               <span className="truncate">
-                                <span className={bet.match.isHomeFavorite ? 'text-red-600' : 'text-blue-600'}>{bet.match.home}</span>
+                                <span className={bet.match.isHomeFavorite ? 'text-sky-600' : 'text-blue-600'}>{bet.match.home}</span>
                                 <span className="mx-1 text-slate-400">vs</span>
-                                <span className={bet.match.isAwayFavorite ? 'text-red-600' : 'text-blue-600'}>{bet.match.away}</span>
+                                <span className={bet.match.isAwayFavorite ? 'text-sky-600' : 'text-blue-600'}>{bet.match.away}</span>
                               </span>
-                              <span className={`font-bold ${!isParlay && bet.odds < 0 ? 'text-red-600' : 'text-green-600'}`}>
-    {isParlay ? calculateEuroOdds(bet.odds).toFixed(2) : bet.odds.toFixed(2)}
+                              <span className={`font-bold ${!(selectedHistory ? selectedHistory.bets.length > 1 : bets.length > 1) && bet.odds < 0 ? 'text-sky-600' : 'text-green-600'}`}>
+    {(selectedHistory ? selectedHistory.bets.length > 1 : bets.length > 1) ? calculateEuroOdds(bet.odds).toFixed(2) : bet.odds.toFixed(2)}
   </span>
                             </div>
                           ) : (
                             <div className="pl-5">
                               <div className="text-xs font-medium truncate">
-                                <span className={bet.match.isHomeFavorite ? 'text-red-600' : 'text-blue-600'}>{bet.match.home}</span>
+                                <span className={bet.match.isHomeFavorite ? 'text-sky-600' : 'text-blue-600'}>{bet.match.home}</span>
                                 <span className="mx-1 text-slate-400">vs</span>
-                                <span className={bet.match.isAwayFavorite ? 'text-red-600' : 'text-blue-600'}>{bet.match.away}</span>
+                                <span className={bet.match.isAwayFavorite ? 'text-sky-600' : 'text-blue-600'}>{bet.match.away}</span>
                               </div>
                               <div className="flex justify-between items-end mt-1">
                                 <div>
                                   <div className={`font-bold text-sm flex items-center gap-1 ${
                                     (bet.type === 'home' && !bet.match.isHomeFavorite) || (bet.type === 'away' && !bet.match.isAwayFavorite) 
                                       ? 'text-blue-700' 
-                                      : 'text-red-700'
+                                      : 'text-sky-700'
                                   }`}>
                                     <CheckCircle2 size={14} /> {bet.market.includes('HDP') ? `${bet.market}: ${bet.selection} (${bet.odds.toFixed(2)})` : bet.selection}
                                   </div>
-                                  <div className="text-xs text-slate-500">{bet.market}</div>
+                                  <div className="text-xs text-slate-400">{bet.market}</div>
                                 </div>
-                                <div className={`font-bold text-lg ${!isParlay && bet.odds < 0 ? 'text-red-600' : 'text-green-600'}`}>
-    {isParlay ? calculateEuroOdds(bet.odds).toFixed(2) : bet.odds.toFixed(2)}
+                                <div className={`font-bold text-lg ${!(selectedHistory ? selectedHistory.bets.length > 1 : bets.length > 1) && bet.odds < 0 ? 'text-sky-600' : 'text-green-600'}`}>
+    {(selectedHistory ? selectedHistory.bets.length > 1 : bets.length > 1) ? calculateEuroOdds(bet.odds).toFixed(2) : bet.odds.toFixed(2)}
   </div>
                               </div>
                             </div>
@@ -3900,7 +5038,9 @@ function BetSlip({
               )}
             </>
           ) : selectedHistory ? (
+
             <div className="space-y-4">
+
               <button 
                 onClick={() => setSelectedHistory(null)}
                 className="flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900 font-bold mb-2"
@@ -3909,7 +5049,7 @@ function BetSlip({
               </button>
               
               <div className="bg-white/50 p-3 rounded border border-slate-300 space-y-2">
-                <div className="flex justify-between text-xs text-slate-500">
+                <div className="flex justify-between text-xs text-slate-400">
                   <span>รหัสบิล: #{selectedHistory.id}</span>
                   <span>{selectedHistory.date}</span>
                 </div>
@@ -3923,31 +5063,41 @@ function BetSlip({
                 </div>
                 <div className="flex justify-between text-sm">
                   <span>จ่ายสูงสุด:</span>
-                  <span className="font-bold text-red-600">{selectedHistory.potentialWin} ฿</span>
+                  <span className="font-bold text-sky-600">{selectedHistory.potentialWin} ฿</span>
                 </div>
               </div>
+
+              {onSendEmail && (
+                <button 
+                  onClick={() => onSendEmail(selectedHistory)}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-50 text-red-600 rounded-xl border border-red-200 hover:bg-red-500 hover:text-white transition-all font-bold text-xs shadow-sm shadow-red-100"
+                >
+                  <Mail size={16} />
+                  ส่งใบเสร็จไปที่ Gmail
+                </button>
+              )}
 
               <div className="space-y-3 mt-4">
                 {selectedHistory.bets.map((bet: SelectedBet, idx: number) => (
                   <div key={idx} className="border-b border-dashed border-slate-300 pb-3">
                     <div className="text-xs font-medium truncate">
-                      <span className={bet.match.isHomeFavorite ? 'text-red-600' : 'text-blue-600'}>{bet.match.home}</span>
+                      <span className={bet.match.isHomeFavorite ? 'text-sky-600' : 'text-blue-600'}>{bet.match.home}</span>
                       <span className="mx-1 text-slate-400">vs</span>
-                      <span className={bet.match.isAwayFavorite ? 'text-red-600' : 'text-blue-600'}>{bet.match.away}</span>
+                      <span className={bet.match.isAwayFavorite ? 'text-sky-600' : 'text-blue-600'}>{bet.match.away}</span>
                     </div>
                     <div className="flex justify-between items-end mt-1">
                       <div>
                         <div className={`font-bold text-sm flex items-center gap-1 ${
                           (bet.type === 'home' && !bet.match.isHomeFavorite) || (bet.type === 'away' && !bet.match.isAwayFavorite) 
                             ? 'text-blue-700' 
-                            : 'text-red-700'
+                            : 'text-sky-700'
                         }`}>
                           <CheckCircle2 size={14} /> {bet.market.includes('HDP') ? `${bet.market}: ${bet.selection} (${bet.odds.toFixed(2)})` : bet.selection}
                         </div>
-                        <div className="text-xs text-slate-500">{bet.market}</div>
+                        <div className="text-xs text-slate-400">{bet.market}</div>
                       </div>
-                      <div className={`font-bold text-lg ${!isParlay && bet.odds < 0 ? 'text-red-600' : 'text-green-600'}`}>
-    {isParlay ? calculateEuroOdds(bet.odds).toFixed(2) : bet.odds.toFixed(2)}
+                      <div className={`font-bold text-lg ${!(selectedHistory ? selectedHistory.bets.length > 1 : bets.length > 1) && bet.odds < 0 ? 'text-sky-600' : 'text-green-600'}`}>
+    {(selectedHistory ? selectedHistory.bets.length > 1 : bets.length > 1) ? calculateEuroOdds(bet.odds).toFixed(2) : bet.odds.toFixed(2)}
   </div>
                     </div>
                   </div>
@@ -3966,7 +5116,7 @@ function BetSlip({
                         onClick={() => setHistoryFilter(f)}
                         className={`px-2 py-1 text-[10px] font-bold rounded uppercase transition-colors border ${
                           historyFilter === f 
-                            ? 'bg-slate-800 text-white border-slate-800' 
+                            ? 'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-800 border-blue-500/10' 
                             : 'bg-white/50 text-slate-600 border-slate-300 hover:bg-white'
                         }`}
                       >
@@ -3976,7 +5126,7 @@ function BetSlip({
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label className="text-[9px] font-bold text-slate-500 uppercase">เริ่ม</label>
+                      <label className="text-[9px] font-bold text-slate-400 uppercase">เริ่ม</label>
                       <input 
                         type="date" 
                         value={startDate}
@@ -3985,7 +5135,7 @@ function BetSlip({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[9px] font-bold text-slate-500 uppercase">สิ้นสุด</label>
+                      <label className="text-[9px] font-bold text-slate-400 uppercase">สิ้นสุด</label>
                       <input 
                         type="date" 
                         value={endDate}
@@ -3997,18 +5147,58 @@ function BetSlip({
                 </div>
               )}
 
+              {filteredHistory && filteredHistory.length > 0 && activeTab === 'history' && !selectedHistory && (
+                <div className="mb-4 bg-white/60 p-3 rounded-xl border border-blue-200 shadow-sm">
+                  <h4 className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1">
+                    <BarChart3 size={14} className="text-blue-500" />
+                    สรุปผลการเดิมพัน (Win/Loss Ratio)
+                  </h4>
+                  <div className="h-40 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={[
+                            { name: 'ชนะ', value: filteredHistory.filter(h => h.status === 'win').length },
+                            { name: 'แพ้', value: filteredHistory.filter(h => h.status === 'loss').length },
+                            { name: 'รอผล', value: filteredHistory.filter(h => h.status === 'pending' || !h.status).length }
+                          ].filter(d => d.value > 0)}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={40}
+                          outerRadius={60}
+                          paddingAngle={5}
+                          dataKey="value"
+                        >
+                          <Cell fill="#60A5FA" /> {/* Blue for Win */}
+                          <Cell fill="#F87171" /> {/* Red for Loss */}
+                          <Cell fill="#94A3B8" /> {/* Gray for Pending */}
+                        </Pie>
+                        <RechartsTooltip 
+                          contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="flex justify-around text-[10px] font-bold mt-1">
+                    <div className="flex items-center gap-1"><div className="w-2 h-2 bg-blue-400 rounded-full"></div> ชนะ: {filteredHistory.filter(h => h.status === 'win').length}</div>
+                    <div className="flex items-center gap-1"><div className="w-2 h-2 bg-red-400 rounded-full"></div> แพ้: {filteredHistory.filter(h => h.status === 'loss').length}</div>
+                    <div className="flex items-center gap-1"><div className="w-2 h-2 bg-slate-400 rounded-full"></div> อื่นๆ: {filteredHistory.filter(h => !['win', 'loss'].includes(h.status || '')).length}</div>
+                  </div>
+                </div>
+              )}
+
               {(!filteredHistory || filteredHistory.length === 0) ? (
-                <div className="py-12 text-center text-slate-500 flex flex-col items-center justify-center h-full">
+                <div className="py-12 text-center text-slate-400 flex flex-col items-center justify-center h-full">
                   <div className="relative mb-4">
                     <div className="bg-slate-200 p-4 rounded-full relative z-10 border-2 border-slate-300">
                       <History size={48} className="text-slate-400" />
                     </div>
                     <div className="absolute -bottom-1 -right-1 bg-white rounded-full p-1.5 shadow-sm border border-slate-300 z-20">
-                      <Search size={16} className="text-slate-500" />
+                      <Search size={16} className="text-slate-400" />
                     </div>
                   </div>
                   <h4 className="font-bold text-slate-700 text-lg mb-1">ไม่พบประวัติการเดิมพัน</h4>
-                  <p className="text-xs text-slate-500 max-w-[200px] leading-relaxed">
+                  <p className="text-xs text-slate-400 max-w-[200px] leading-relaxed">
                     ลองปรับเปลี่ยนตัวกรองเพื่อค้นหาบิลของคุณ
                   </p>
                 </div>
@@ -4020,13 +5210,13 @@ function BetSlip({
                     className="bg-white/60 p-3 rounded border border-slate-400 cursor-pointer hover:bg-white transition-colors relative overflow-hidden"
                   >
                     {/* Status Ribbon */}
-                    <div className={`absolute top-0 right-0 px-2 py-0.5 text-[8px] font-bold uppercase text-white ${
-                      item.status === 'win' ? 'bg-green-600' : item.status === 'loss' ? 'bg-red-600' : 'bg-blue-600'
+                    <div className={`absolute top-0 right-0 px-2 py-0.5 text-[8px] font-bold uppercase text-slate-800 ${
+                      item.status === 'win' ? 'bg-green-600' : item.status === 'loss' ? 'bg-blue-500' : 'bg-blue-600'
                     }`}>
                       {item.status === 'win' ? 'ชนะ' : item.status === 'loss' ? 'แพ้' : 'รอผล'}
                     </div>
 
-                    <div className="flex justify-between text-xs text-slate-500 mb-1">
+                    <div className="flex justify-between text-xs text-slate-400 mb-1">
                       <span>{item.date}</span>
                       <span className="mr-12">#{item.id}</span>
                     </div>
@@ -4043,7 +5233,7 @@ function BetSlip({
                     </div>
                     <div className="flex justify-between items-center text-sm">
                       <span className="text-slate-600">เดิมพัน: <span className="font-bold text-slate-900">{item.stake}</span></span>
-                      <span className={`${item.status === 'win' ? 'text-green-600' : 'text-red-600'} font-bold`}>
+                      <span className={`${item.status === 'win' ? 'text-green-600' : 'text-sky-600'} font-bold`}>
                         {item.status === 'win' ? `ได้: ${item.potentialWin}` : `ชนะ: ${item.potentialWin}`}
                       </span>
                     </div>
@@ -4054,69 +5244,68 @@ function BetSlip({
           )}
         </div>
 
-        {activeTab === 'current' && (
-          <div className="shrink-0 mt-1">
-            <div className="bg-white/50 p-3 rounded border border-slate-300 space-y-2 relative z-10 text-sm">
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-slate-700">อัตราจ่ายรวม:</span>
-                <span className="font-bold text-green-700 text-lg">@{bets.length > 0 ? totalOdds : '0.00'}</span>
+        {/* Summary (Locked at Bottom) */}
+        {activeTab === 'current' && bets.length > 0 && (
+          <div className="mt-4 pt-4 border-t-2 border-dashed border-slate-400 shrink-0 relative z-20">
+            <div className="bg-sky-50 p-4 rounded-xl border border-blue-100 shadow-inner space-y-3 mb-4">
+              <div className="flex justify-between items-center text-sm">
+                <span className="font-bold text-slate-500 uppercase tracking-wider">อัตราจ่ายรวม</span>
+                <span className="font-black text-blue-600 text-2xl">@{totalOdds}</span>
               </div>
               
-              <div className="flex items-center gap-2">
-                <div className="flex-1">
-                  <div className="flex items-center justify-between mb-0.5">
-                    <label className="text-[9px] font-bold text-slate-500 uppercase">จำนวนเงิน:</label>
-                    <span className="text-[9px] font-bold text-slate-400">บาท</span>
-                  </div>
-                  <input 
-                    type="number" 
-                    value={stake}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === '' || parseFloat(val) >= 0) {
-                        setStake(val);
-                      }
-                    }}
-                    min="0"
-                    step="0.01"
-                    className="w-full bg-white border border-slate-400 rounded px-2 py-1 text-right font-bold text-sm focus:outline-none focus:border-red-500 focus:ring-1 focus:ring-red-500"
-                    placeholder="0.00"
-                  />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">จำนวนเงินเดิมพัน (฿)</label>
                 </div>
-                <div className="grid grid-cols-2 gap-1 shrink-0">
-                  {['100', '500'].map(amt => (
-                    <button 
-                      key={amt}
-                      onClick={() => {
-                        const currentStake = parseFloat(stake) || 0;
-                        setStake((currentStake + parseFloat(amt)).toString());
+                <div className="flex gap-2">
+                  <div className="flex-1 relative">
+                    <input 
+                      type="number" 
+                      value={stake}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '' || parseFloat(val) >= 0) {
+                          setStake(val);
+                        }
                       }}
-                      className="bg-slate-200 hover:bg-slate-300 text-slate-700 text-[9px] px-2 py-1 rounded border border-slate-300 transition-colors font-bold"
-                    >
-                      +{amt}
-                    </button>
-                  ))}
+                      className="w-full bg-white border-2 border-blue-100 rounded-lg px-4 py-3 text-right font-black text-xl text-slate-800 focus:outline-none focus:border-blue-500 transition-all shadow-sm"
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 shrink-0">
+                    <button onClick={() => setStake("100")} className="bg-white hover:bg-blue-50 text-blue-600 text-[10px] px-2 py-1 rounded border border-blue-100 transition-colors font-bold shadow-sm">100</button>
+                    <button onClick={() => setStake("500")} className="bg-white hover:bg-blue-50 text-blue-600 text-[10px] px-2 py-1 rounded border border-blue-100 transition-colors font-bold shadow-sm">500</button>
+                    <button onClick={() => setStake("1000")} className="bg-white hover:bg-blue-50 text-blue-600 text-[10px] px-2 py-1 rounded border border-blue-100 transition-colors font-bold shadow-sm">1,000</button>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex justify-between items-center pt-1 border-t border-slate-300">
-                <span className="text-[10px] font-bold text-slate-600">จ่ายสูงสุด:</span>
-                <span className="text-sm font-bold text-red-600">{bets.length > 0 ? potentialWin : '0.00'}</span>
+              <div className="flex justify-between items-center pt-3 border-t border-blue-100">
+                <span className="font-bold text-slate-500 uppercase tracking-wider">ยอดที่คาดว่าจะได้รับ</span>
+                <span className="font-black text-green-600 text-2xl">{potentialWin} ฿</span>
               </div>
             </div>
-
+            
             <button 
               onClick={() => setShowConfirm(true)}
-              disabled={bets.length === 0 || !stake || parseFloat(stake) <= 0}
-              className="w-full mt-1.5 bg-red-600 hover:bg-red-700 disabled:bg-slate-400 text-white font-sans font-bold text-sm py-2 rounded shadow-md transition-colors flex items-center justify-center gap-2 relative z-10"
+              disabled={loading || bets.length === 0 || !stake || parseFloat(stake) <= 0}
+              className="w-full bg-blue-500 hover:bg-sky-700 disabled:bg-slate-300 text-slate-800 font-sans font-black text-lg py-4 rounded-xl shadow-lg shadow-blue-500/20 transition-all flex items-center justify-center gap-3 active:scale-95 group"
             >
-              <CheckCircle2 size={16} /> ส่งบิลเดิมพัน
+              {loading ? (
+                <div className="w-6 h-6 border-3 border-slate-800 border-t-transparent rounded-full animate-spin"></div>
+              ) : (
+                <>
+                  <CheckCircle2 size={24} className="group-hover:scale-110 transition-transform" />
+                  {lang === 'th' ? 'วางเดิมพันทันที' : 'PLACE BET NOW'}
+                </>
+              )}
             </button>
           </div>
         )}
+
       </div>
 
-      <div className="receipt-bottom z-10"></div>
+      
     </div>
   );
 }
@@ -4135,15 +5324,15 @@ function FishPrawnCrabModal({ onClose }: { onClose: () => void }) {
         initial={{ opacity: 0, scale: 0.9, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.9, y: 20 }}
-        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[95vw] max-w-4xl aspect-[4/3] bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl z-[101] overflow-hidden flex flex-col"
+        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[95vw] max-w-4xl aspect-[4/3] bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/20 rounded-2xl shadow-2xl z-[101] overflow-hidden flex flex-col"
       >
-        <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-800/50">
+        <div className="p-4 border-b border-blue-500/10 flex justify-between items-center bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-yellow-500/10 rounded-lg border border-yellow-500/20">
               <Dices className="text-yellow-500" size={24} />
             </div>
             <div>
-              <h3 className="text-xl font-bold text-white leading-none">น้ำเต้าปูปลา</h3>
+              <h3 className="text-xl font-bold text-slate-800 leading-none">น้ำเต้าปูปลา</h3>
               <p className="text-xs text-slate-400 mt-1">เกมพื้นบ้านยอดนิยม (Demo Mode)</p>
             </div>
           </div>
@@ -4153,14 +5342,14 @@ function FishPrawnCrabModal({ onClose }: { onClose: () => void }) {
                 const iframe = document.querySelector('iframe[title="น้ำเต้าปูปลา"]') as HTMLIFrameElement;
                 if (iframe) iframe.src = iframe.src;
               }}
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-full transition-all"
+              className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-full transition-all"
               title="รีเฟรชเกม"
             >
               <RefreshCw size={20} />
             </button>
             <button 
               onClick={onClose} 
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-full transition-all"
+              className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-full transition-all"
             >
               <X size={24} />
             </button>
@@ -4180,11 +5369,81 @@ function FishPrawnCrabModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => void }) {
+function QuickBetModal({ bet, onConfirm, onCancel, lang }: { bet: SelectedBet, onConfirm: (stake: string) => void, onCancel: () => void, lang: 'th' | 'en' }) {
+  const [stake, setStake] = useState("100");
+  const t = (key: keyof typeof TRANSLATIONS['th']) => (TRANSLATIONS[lang] as any)[key] || key;
+
+  return (
+    <>
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onCancel} className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[110]" />
+      <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.9, y: 20 }} className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90vw] max-w-sm bg-white rounded-2xl shadow-2xl z-[111] overflow-hidden">
+        <div className="p-4 border-b flex justify-between items-center bg-blue-600 text-white">
+          <h3 className="font-bold">{t('quickBet')}</h3>
+          <button onClick={onCancel} className="p-1 hover:bg-blue-500 rounded-full transition-colors"><X size={20} /></button>
+        </div>
+        <div className="p-6 space-y-4">
+          <div className="bg-blue-50 p-3 rounded-lg border border-blue-100">
+            <div className="text-[10px] font-bold text-blue-500 uppercase mb-1">{bet.market}</div>
+            <div className="flex justify-between items-center">
+              <span className="font-bold text-slate-800">{bet.selection}</span>
+              <span className="font-black text-blue-600 text-lg">@{bet.odds.toFixed(2)}</span>
+            </div>
+            <div className="text-[10px] text-slate-400 mt-1">{bet.match.home} vs {bet.match.away}</div>
+          </div>
+          
+          <div>
+            <label className="text-[10px] font-bold text-slate-400 uppercase mb-1 block">{t('stake')}</label>
+            <input 
+              type="number" 
+              value={stake} 
+              onChange={(e) => setStake(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-lg font-bold text-right focus:outline-none focus:border-blue-500"
+            />
+            <div className="grid grid-cols-3 gap-2 mt-2">
+              {['100', '500', '1000'].map(amt => (
+                <button key={amt} onClick={() => setStake(amt)} className="bg-white border border-slate-200 py-2 rounded-lg text-xs font-bold hover:bg-blue-50 transition-colors">
+                  {amt}
+                </button>
+              ))}
+            </div>
+          </div>
+          
+          <div className="flex justify-between items-center py-2 border-t border-slate-100">
+            <span className="text-xs text-slate-400">{lang === 'th' ? 'ผลตอบแทนที่คาดหวัง:' : 'Potential Return:'}</span>
+            <span className="text-xl font-black text-green-600">฿{(parseFloat(stake || "0") * bet.odds).toLocaleString()}</span>
+          </div>
+          
+          <div className="flex gap-3">
+            <button onClick={onCancel} className="flex-1 py-3 border border-slate-200 rounded-xl font-bold text-slate-500 hover:bg-slate-50 transition-colors">
+              {t('cancel')}
+            </button>
+            <button onClick={() => onConfirm(stake)} className="flex-1 py-3 bg-blue-600 text-white rounded-xl font-bold shadow-lg shadow-blue-200 hover:bg-blue-700 transition-colors">
+              {t('confirm')}
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    </>
+  );
+}
+
+function MatchDetailsModal({ 
+  match, 
+  onClose,
+  favorites,
+  toggleFavorite
+}: { 
+  match: Match, 
+  onClose: () => void,
+  favorites: string[],
+  toggleFavorite: (team: string) => void
+}) {
   const [newsData, setNewsData] = useState<any>(null);
   const [loadingNews, setLoadingNews] = useState(true);
   const [ratings, setRatings] = useState<any>(null);
   const [loadingRatings, setLoadingRatings] = useState(true);
+  const [liveStats, setLiveStats] = useState<any>(null);
+  const [loadingStats, setLoadingStats] = useState(false);
 
   useEffect(() => {
     // Simulate fetching data from a sports news API
@@ -4199,6 +5458,47 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
       });
       setLoadingNews(false);
     }, 800);
+
+    // Fetch real statistics from SportAPI7 if live
+    const fetchStats = async () => {
+      if (!match.liveId) return;
+      setLoadingStats(true);
+      try {
+        const res = await fetch(`/api/match-statistics?eventId=${match.liveId}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.statistics) {
+            // Process statistics into our format
+            const statObj: any = {
+              possession: [50, 50],
+              shots: [0, 0],
+              shotsOnTarget: [0, 0],
+              corners: [0, 0],
+              yellowCards: [0, 0],
+              redCards: [0, 0]
+            };
+            
+            data.statistics.forEach((group: any) => {
+              group.groups.forEach((g: any) => {
+                g.statisticsItems.forEach((item: any) => {
+                  if (item.name === 'Ball possession') statObj.possession = [parseInt(item.home), parseInt(item.away)];
+                  if (item.name === 'Total shots') statObj.shots = [parseInt(item.home), parseInt(item.away)];
+                  if (item.name === 'Shots on target') statObj.shotsOnTarget = [parseInt(item.home), parseInt(item.away)];
+                  if (item.name === 'Corner kicks') statObj.corners = [parseInt(item.home), parseInt(item.away)];
+                  if (item.name === 'Yellow cards') statObj.yellowCards = [parseInt(item.home), parseInt(item.away)];
+                  if (item.name === 'Red cards') statObj.redCards = [parseInt(item.home), parseInt(item.away)];
+                });
+              });
+            });
+            setLiveStats(statObj);
+          }
+        }
+      } catch (err) {
+        console.error("Error fetching stats:", err);
+      } finally {
+        setLoadingStats(false);
+      }
+    };
 
     // Fetch real player ratings from SportAPI7
     const fetchRatings = async () => {
@@ -4217,12 +5517,13 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
     };
 
     fetchRatings();
+    fetchStats();
 
     return () => clearTimeout(timer);
-  }, [match.home, match.away, match.id]);
+  }, [match.home, match.away, match.id, match.liveId]);
 
-  // Mock data generation if not present
-  const stats = {
+  // Mock data fallback if not present
+  const stats = liveStats || {
     possession: [54, 46],
     shots: [12, 8],
     shotsOnTarget: [5, 3],
@@ -4237,25 +5538,25 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
   };
 
   const renderFormIcon = (result: string, isLast: boolean) => {
-    const baseClasses = "w-7 h-7 flex items-center justify-center text-white rounded shadow-lg border-b-2 transition-all duration-200 hover:-translate-y-0.5 relative z-10 font-black text-[10px]";
+    const baseClasses = "w-7 h-7 flex items-center justify-center text-slate-800 rounded shadow-lg border-b-2 transition-all duration-200 hover:-translate-y-0.5 relative z-10 font-black text-[10px]";
     let icon, colorClasses, title, label;
     
     switch(result) {
       case 'W':
         icon = <Check size={12} strokeWidth={4} />;
-        colorClasses = "bg-emerald-500 border-emerald-700 shadow-emerald-900/20";
+        colorClasses = "bg-blue-400 border-blue-700 shadow-blue-900/20";
         title = "ชนะ (Win)";
         label = "W";
         break;
       case 'D':
         icon = <Minus size={12} strokeWidth={4} />;
-        colorClasses = "bg-amber-500 border-amber-700 shadow-amber-900/20";
+        colorClasses = "bg-sky-400 border-sky-600 shadow-sky-800/20";
         title = "เสมอ (Draw)";
         label = "D";
         break;
       case 'L':
         icon = <X size={12} strokeWidth={4} />;
-        colorClasses = "bg-rose-500 border-rose-700 shadow-rose-900/20";
+        colorClasses = "bg-blue-500 border-rose-700 shadow-rose-900/20";
         title = "แพ้ (Loss)";
         label = "L";
         break;
@@ -4268,7 +5569,7 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
           {icon}
           <span className="leading-none mt-0.5">{label}</span>
         </div>
-        {!isLast && <div className="w-1 h-0.5 bg-slate-700 mx-0.5 opacity-20"></div>}
+        {!isLast && <div className="w-1 h-0.5 bg-slate-100 mx-0.5 opacity-20"></div>}
       </div>
     );
   };
@@ -4280,15 +5581,15 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
         onClick={(e) => e.stopPropagation()}
-        className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/20 rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]"
       >
         {/* Header */}
-        <div className="bg-slate-800 p-4 flex justify-between items-center border-b border-slate-700">
-          <h3 className="text-lg font-bold text-white flex items-center gap-2">
-            <TrendingUp className="text-red-500" size={20} />
+        <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md p-4 flex justify-between items-center border-b border-blue-500/20">
+          <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+            <TrendingUp className="text-blue-500" size={20} />
             สถิติการแข่งขัน
           </h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-800 transition-colors">
             <X size={24} />
           </button>
         </div>
@@ -4298,21 +5599,29 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
           <div className="flex justify-between items-center mb-8">
             <div className="text-center flex-1 flex flex-col items-center">
               <TeamLogo name={match.home} className="w-16 h-16" />
-              <div className={`text-2xl font-bold mb-2 ${match.isHomeFavorite ? 'text-red-500' : 'text-white'}`}>{match.home}</div>
+              <div className="flex items-center gap-2 mb-2">
+                <div className={`text-2xl font-bold ${match.isHomeFavorite ? 'text-blue-500' : 'text-slate-800'}`}>{match.home}</div>
+                <button 
+                  onClick={() => toggleFavorite(match.home)}
+                  className={`p-1.5 rounded-full transition-colors ${favorites.includes(match.home) ? 'text-yellow-400 bg-yellow-50' : 'text-slate-300 hover:text-yellow-400'}`}
+                >
+                  <Star size={20} fill={favorites.includes(match.home) ? "currentColor" : "none"} />
+                </button>
+              </div>
               <div className="flex justify-center items-center">
                 {form.home.map((f, i) => <React.Fragment key={i}>{renderFormIcon(f, i === form.home.length - 1)}</React.Fragment>)}
               </div>
             </div>
             
             <div className="px-6 text-center shrink-0">
-              <div className="text-3xl font-mono font-bold text-yellow-400 mb-1">
+              <div className="text-3xl  font-bold text-yellow-400 mb-1">
                 <LiveScoreDisplay score={match.score || 'VS'} />
               </div>
-              <div className="text-xs text-slate-400 font-mono">
+              <div className="text-xs text-slate-400 ">
                 {match.isFinished ? 'FT' : match.isLive ? (
                   <div className="flex flex-col items-center gap-1">
                     <div className="flex flex-col items-center mb-0.5">
-                      <span className="text-[10px] font-bold text-slate-500 leading-none">{match.time}</span>
+                      <span className="text-[10px] font-bold text-slate-400 leading-none">{match.time}</span>
                       {match.date && (
                         <span className="text-[8px] text-slate-600 leading-none">
                           {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
@@ -4320,16 +5629,16 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <div className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse shadow-[0_0_5px_rgba(239,68,68,0.8)]"></div>
-                      <span className="text-red-500 font-bold text-[10px] tracking-wider uppercase animate-pulse">LIVE</span>
+                      <div className="w-1.5 h-1.5 bg-blue-400 rounded-full animate-pulse shadow-[0_0_5px_rgba(239,68,68,0.8)]"></div>
+                      <span className="text-blue-500 font-bold text-[10px] tracking-wider uppercase animate-pulse">LIVE</span>
                       <TickingMatchMinute minute={match.minute} time={match.time} isLive={match.isLive} />
                     </div>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center">
-                    <span className="text-sm font-bold text-slate-300">{match.time}</span>
+                    <span className="text-sm font-bold text-slate-400">{match.time}</span>
                     {match.date && (
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-[10px] text-slate-400">
                         {match.date.slice(6, 8)}/{match.date.slice(4, 6)}
                       </span>
                     )}
@@ -4340,7 +5649,15 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
 
             <div className="text-center flex-1 flex flex-col items-center">
               <TeamLogo name={match.away} className="w-16 h-16" />
-              <div className={`text-2xl font-bold mb-2 ${match.isAwayFavorite ? 'text-red-500' : 'text-white'}`}>{match.away}</div>
+              <div className="flex items-center gap-2 mb-2">
+                <div className={`text-2xl font-bold ${match.isAwayFavorite ? 'text-blue-500' : 'text-slate-800'}`}>{match.away}</div>
+                <button 
+                  onClick={() => toggleFavorite(match.away)}
+                  className={`p-1.5 rounded-full transition-colors ${favorites.includes(match.away) ? 'text-yellow-400 bg-yellow-50' : 'text-slate-300 hover:text-yellow-400'}`}
+                >
+                  <Star size={20} fill={favorites.includes(match.away) ? "currentColor" : "none"} />
+                </button>
+              </div>
               <div className="flex justify-center items-center">
                 {form.away.map((f, i) => <React.Fragment key={i}>{renderFormIcon(f, i === form.away.length - 1)}</React.Fragment>)}
               </div>
@@ -4354,7 +5671,7 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
                 <Trophy className="w-5 h-5 text-yellow-400" />
                 <h4 className="text-sm font-bold text-yellow-400 uppercase tracking-wider">ทีเด็ด / บทวิเคราะห์</h4>
               </div>
-              <p className="text-slate-200 text-lg font-medium leading-relaxed">
+              <p className="text-slate-600 text-lg font-medium leading-relaxed">
                 {match.prediction}
               </p>
             </div>
@@ -4362,23 +5679,85 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
 
           {/* Stats */}
           <div className="space-y-6 mb-8">
-            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800 pb-2">สถิติการแข่งขัน</h4>
+            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-wider border-b border-blue-500/10 pb-2">สถิติการแข่งขันแบบละเอียด (Direct Comparison)</h4>
             
-            <StatBar label="การครองบอล %" home={stats.possession[0]} away={stats.possession[1]} />
-            <StatBar label="โอกาสยิง" home={stats.shots[0]} away={stats.shots[1]} />
-            <StatBar label="ยิงเข้ากรอบ" home={stats.shotsOnTarget[0]} away={stats.shotsOnTarget[1]} />
-            <StatBar label="เตะมุม" home={stats.corners[0]} away={stats.corners[1]} />
-            <StatBar label="ใบเหลือง" home={stats.yellowCards[0]} away={stats.yellowCards[1]} reverseColors />
-            <StatBar label="ใบแดง" home={stats.redCards[0]} away={stats.redCards[1]} reverseColors />
+            <H2HComparisonChart stats={stats} homeTeam={match.home} awayTeam={match.away} />
+
+            <div className="grid grid-cols-1 gap-4 mt-6">
+              <StatBar label="การครองบอล %" home={stats.possession[0]} away={stats.possession[1]} />
+              <StatBar label="โอกาสยิง" home={stats.shots[0]} away={stats.shots[1]} />
+              <StatBar label="ยิงเข้ากรอบ" home={stats.shotsOnTarget[0]} away={stats.shotsOnTarget[1]} />
+              <StatBar label="เตะมุม" home={stats.corners[0]} away={stats.corners[1]} />
+            </div>
+          </div>
+
+          {/* Highlights */}
+          <div className="space-y-4 mb-8">
+            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2 border-b border-blue-500/10 pb-2 mb-3">
+              <Video size={16} className="text-blue-500" />
+              วิดีโอไฮไลท์ & คลิปเหตุการณ์สำคัญ
+            </h4>
+            <HighlightsList match={match} />
+          </div>
+
+          {/* Real-time Chat Overlay */}
+          <div className="mb-8">
+            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2 border-b border-blue-500/10 pb-2 mb-3">
+              <Users size={16} className="text-blue-500" />
+              ห้องแชทเชียร์บอล (Real-time Discussion)
+            </h4>
+            <div className="bg-blue-50/50 rounded-xl border border-blue-100 p-3 h-64 flex flex-col shadow-inner">
+              <div className="flex-1 overflow-y-auto space-y-3 mb-3 pr-1 scrollbar-hide">
+                {[
+                  { user: "Admin", text: "ยินดีต้อนรับสู่ห้องแชทเชียร์สด! ขอให้สนุกกับการชมบอลนะครับ", time: "07:30", isAdmin: true },
+                  { user: "Bankk", text: `คู่นี้ ${match.home} มาแน่ ผมใส่ไปเต็มข้อ!`, time: "07:32" },
+                  { user: "User123", text: "ราคาน่าลุ้นมากครับ สถิติเจอกัน 5 นัดหลังสุดสูสีมาก", time: "07:35" },
+                  { user: "GoalMaster", text: "ระวังโดนสวนนะครับ ทีมเยือนฟอร์มกำลังมา", time: "07:40" },
+                ].map((msg, i) => (
+                  <div key={i} className={`flex flex-col ${msg.user === 'You' ? 'items-end' : 'items-start'}`}>
+                    <div className="flex items-center gap-2 mb-1 px-1">
+                      <span className={`text-[9px] font-bold ${msg.isAdmin ? 'text-blue-600' : 'text-slate-500'}`}>{msg.user}</span>
+                      <span className="text-[8px] text-slate-300">{msg.time}</span>
+                    </div>
+                    <div className={`px-3 py-2 rounded-2xl text-[11px] max-w-[85%] shadow-sm ${
+                      msg.isAdmin ? 'bg-blue-600 text-white' : 
+                      msg.user === 'You' ? 'bg-sky-500 text-white rounded-tr-none' : 
+                      'bg-white border border-blue-100 text-slate-700 rounded-tl-none'
+                    }`}>
+                      {msg.text}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input 
+                  type="text" 
+                  placeholder="พิมพ์ข้อความพูดคุย..."
+                  className="flex-1 bg-white border border-blue-200 rounded-lg px-4 py-2 text-xs focus:outline-none focus:border-blue-500 transition-all shadow-sm"
+                  onKeyPress={(e) => {
+                    if (e.key === 'Enter') {
+                      toast.success("ส่งข้อความสำเร็จ (Demo Mode)");
+                      (e.target as HTMLInputElement).value = "";
+                    }
+                  }}
+                />
+                <button 
+                  onClick={() => toast.success("ส่งข้อความสำเร็จ (Demo Mode)")}
+                  className="bg-blue-600 text-white px-3 py-2 rounded-lg hover:bg-blue-700 transition-all shadow-md active:scale-95"
+                >
+                  <Send size={14} />
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Head-to-Head Section */}
           <div className="space-y-4 mb-8">
-            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2 border-b border-slate-800 pb-2">
+            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2 border-b border-blue-500/10 pb-2">
               <History size={16} className="text-purple-500" />
               สถิติการพบกัน (H2H)
             </h4>
-            <div className="bg-slate-800/50 rounded-xl border border-slate-700/50 overflow-hidden">
+            <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 rounded-xl border border-blue-500/20/50 overflow-hidden">
               {[
                 { date: '10/03/2026', home: match.home, away: match.away, score: '2-2', winner: 'D' },
                 { date: '15/11/2025', home: match.away, away: match.home, score: '1-0', winner: 'A' },
@@ -4386,9 +5765,9 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
                 { date: '12/04/2025', home: match.away, away: match.home, score: '0-2', winner: 'H' },
                 { date: '05/01/2025', home: match.home, away: match.away, score: '1-2', winner: 'A' },
               ].map((h2h, idx) => (
-                <div key={idx} className="grid grid-cols-4 gap-2 p-3 text-xs border-b border-slate-700/50 last:border-0 hover:bg-slate-700/30 transition-colors">
-                  <div className="text-slate-500">{h2h.date}</div>
-                  <div className="col-span-2 text-slate-200 truncate">{h2h.home} vs {h2h.away}</div>
+                <div key={idx} className="grid grid-cols-4 gap-2 p-3 text-xs border-b border-blue-500/20/50 last:border-0 hover:bg-slate-100/30 transition-colors">
+                  <div className="text-slate-400">{h2h.date}</div>
+                  <div className="col-span-2 text-slate-600 truncate">{h2h.home} vs {h2h.away}</div>
                   <div className="text-right font-bold text-yellow-400">{h2h.score}</div>
                 </div>
               ))}
@@ -4402,26 +5781,26 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
 
           {/* Player Ratings Section */}
           <div className="space-y-4 mb-8">
-            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2 border-b border-slate-800 pb-2">
+            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2 border-b border-blue-500/10 pb-2">
               <TrendingUp size={16} className="text-green-500" />
               เรตติ้งผู้เล่นล่าสุด (SportAPI7)
             </h4>
             
             {loadingRatings ? (
               <div className="flex items-center justify-center py-12">
-                <div className="w-8 h-8 border-4 border-red-500 border-t-transparent rounded-full animate-spin"></div>
+                <div className="w-8 h-8 border-4 border-blue-400 border-t-transparent rounded-full animate-spin"></div>
               </div>
             ) : ratings && ratings.seasonRatings ? (
               <div className="grid grid-cols-1 gap-3">
                 {ratings.seasonRatings.slice(0, 5).map((rating: any, idx: number) => (
-                  <div key={idx} className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50 flex items-center justify-between hover:bg-slate-800 transition-colors">
+                  <div key={idx} className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 p-4 rounded-xl border border-blue-500/20/50 flex items-center justify-between hover:bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md transition-colors">
                     <div className="flex items-center gap-4">
-                      <div className="w-10 h-10 bg-slate-700 rounded-full flex items-center justify-center font-bold text-white">
+                      <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center font-bold text-slate-800">
                         {idx + 1}
                       </div>
                       <div>
-                        <div className="font-bold text-white">Match {idx + 1}</div>
-                        <div className="text-xs text-slate-500">
+                        <div className="font-bold text-slate-800">Match {idx + 1}</div>
+                        <div className="text-xs text-slate-400">
                           {rating.event.homeTeam.name} vs {rating.event.awayTeam.name}
                         </div>
                       </div>
@@ -4429,14 +5808,14 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
                     <div className="flex items-center gap-3">
                       <div className="text-right">
                         <div className="text-xl font-black text-green-400">{rating.rating.toFixed(1)}</div>
-                        <div className="text-[10px] text-slate-500 uppercase font-bold">Rating</div>
+                        <div className="text-[10px] text-slate-400 uppercase font-bold">Rating</div>
                       </div>
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="text-center py-12 text-slate-500 bg-slate-800/20 rounded-xl border border-dashed border-slate-700">
+              <div className="text-center py-12 text-slate-400 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/20 rounded-xl border border-dashed border-blue-500/20">
                 ไม่พบข้อมูลเรตติ้งสำหรับแมตช์นี้
               </div>
             )}
@@ -4444,58 +5823,144 @@ function MatchDetailsModal({ match, onClose }: { match: Match, onClose: () => vo
 
           {/* Team News & Form Analysis */}
           <div className="space-y-6">
-            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800 pb-2 flex items-center gap-2">
+            <h4 className="text-sm font-bold text-slate-400 uppercase tracking-wider border-b border-blue-500/10 pb-2 flex items-center gap-2">
               <Newspaper size={16} />
               ข่าวทีมและวิเคราะห์ฟอร์ม
             </h4>
 
             {loadingNews ? (
-              <div className="flex flex-col items-center justify-center py-8 text-slate-500">
+              <div className="flex flex-col items-center justify-center py-8 text-slate-400">
                 <div className="w-8 h-8 border-4 border-slate-600 border-t-red-500 rounded-full animate-spin mb-4"></div>
                 <p className="text-sm">กำลังดึงข้อมูลข่าวสารและบทวิเคราะห์ล่าสุด...</p>
               </div>
             ) : (
               <div className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-slate-800/50 p-4 rounded-lg border border-slate-700">
-                    <h5 className="font-bold text-white mb-2 flex items-center gap-2">
+                  <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 p-4 rounded-lg border border-blue-500/20">
+                    <h5 className="font-bold text-slate-800 mb-2 flex items-center gap-2">
                       <div className="w-2 h-2 rounded-full bg-green-500"></div>
                       ข่าวสาร {match.home}
                     </h5>
-                    <p className="text-sm text-slate-300 leading-relaxed">{newsData.homeNews}</p>
+                    <p className="text-sm text-slate-400 leading-relaxed">{newsData.homeNews}</p>
                     
-                    <div className="mt-4 pt-4 border-t border-slate-700/50">
+                    <div className="mt-4 pt-4 border-t border-blue-500/20/50">
                       <h6 className="text-xs font-bold text-slate-400 uppercase mb-1">ฟอร์มล่าสุด</h6>
-                      <p className="text-sm text-slate-300">{newsData.homeFormAnalysis}</p>
+                      <p className="text-sm text-slate-400">{newsData.homeFormAnalysis}</p>
                     </div>
                   </div>
 
-                  <div className="bg-slate-800/50 p-4 rounded-lg border border-slate-700">
-                    <h5 className="font-bold text-white mb-2 flex items-center gap-2">
+                  <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 p-4 rounded-lg border border-blue-500/20">
+                    <h5 className="font-bold text-slate-800 mb-2 flex items-center gap-2">
                       <div className="w-2 h-2 rounded-full bg-blue-500"></div>
                       ข่าวสาร {match.away}
                     </h5>
-                    <p className="text-sm text-slate-300 leading-relaxed">{newsData.awayNews}</p>
+                    <p className="text-sm text-slate-400 leading-relaxed">{newsData.awayNews}</p>
                     
-                    <div className="mt-4 pt-4 border-t border-slate-700/50">
+                    <div className="mt-4 pt-4 border-t border-blue-500/20/50">
                       <h6 className="text-xs font-bold text-slate-400 uppercase mb-1">ฟอร์มล่าสุด</h6>
-                      <p className="text-sm text-slate-300">{newsData.awayFormAnalysis}</p>
+                      <p className="text-sm text-slate-400">{newsData.awayFormAnalysis}</p>
                     </div>
                   </div>
                 </div>
 
-                <div className="bg-slate-800/50 p-4 rounded-lg border border-slate-700">
-                  <h5 className="font-bold text-white mb-2 flex items-center gap-2">
+                <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md/50 p-4 rounded-lg border border-blue-500/20">
+                  <h5 className="font-bold text-slate-800 mb-2 flex items-center gap-2">
                     <Activity size={16} className="text-yellow-500" />
                     วิเคราะห์สถิติการพบกัน (H2H)
                   </h5>
-                  <p className="text-sm text-slate-300 leading-relaxed">{newsData.headToHead}</p>
+                  <p className="text-sm text-slate-400 leading-relaxed">{newsData.headToHead}</p>
                 </div>
               </div>
             )}
           </div>
         </div>
       </motion.div>
+    </div>
+  );
+}
+
+function LiveMatchScoreboard({ matches, onSelect, lang }: { matches: Match[], onSelect: (match: Match) => void, lang: 'th' | 'en' }) {
+  const t = (key: keyof typeof TRANSLATIONS['th']) => (TRANSLATIONS[lang] as any)[key] || key;
+  if (matches.length === 0) return null;
+
+  // Deduplicate matches by ID or Team Names
+  const uniqueMatches = matches.reduce((acc, current) => {
+    const isDuplicate = acc.some(item => 
+      (item.id === current.id) || 
+      (item.home === current.home && item.away === current.away)
+    );
+    if (!isDuplicate) {
+      acc.push(current);
+    }
+    return acc;
+  }, [] as Match[]);
+
+  return (
+    <div className="space-y-3 mb-6">
+      <div className="flex items-center justify-between px-2">
+        <div className="flex items-center gap-2">
+          <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse shadow-[0_0_8px_rgba(239,68,68,0.8)]"></div>
+          <h2 className="text-sm font-bold text-slate-800 uppercase tracking-widest">{t('liveScore')}</h2>
+        </div>
+        <span className="text-[10px] font-bold text-blue-500 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">
+          {uniqueMatches.length} {t('matchesRunning')}
+        </span>
+      </div>
+      
+      <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide -mx-1 px-1">
+        {uniqueMatches.map((match) => (
+          <motion.div
+            key={match.id}
+            whileHover={{ y: -4 }}
+            onClick={() => onSelect(match)}
+            className="flex-shrink-0 w-[280px] bg-white/70 backdrop-blur-md border border-blue-500/20 rounded-xl p-4 shadow-sm hover:shadow-md hover:border-blue-400 transition-all cursor-pointer relative overflow-hidden"
+          >
+            <div className="absolute top-0 right-0 w-16 h-16 bg-blue-500/5 rounded-bl-full -mr-4 -mt-4"></div>
+            
+            <div className="flex justify-between items-start mb-3 relative">
+              <span className="text-[10px] font-bold text-slate-400 truncate max-w-[180px]">{match.leagueName}</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-black text-red-500 animate-pulse">LIVE</span>
+                <span className="text-[10px] font-bold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded">{match.minute}'</span>
+              </div>
+            </div>
+            
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <TeamLogo name={match.home} className="w-6 h-6" />
+                  <span className={`text-sm font-bold ${match.isHomeFavorite ? 'text-blue-600' : 'text-slate-800'}`}>{match.home}</span>
+                </div>
+                <span className="text-lg font-black text-blue-600">{match.score?.split('-')[0] || '0'}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <TeamLogo name={match.away} className="w-6 h-6" />
+                  <span className={`text-sm font-bold ${match.isAwayFavorite ? 'text-blue-600' : 'text-slate-800'}`}>{match.away}</span>
+                </div>
+                <span className="text-lg font-black text-blue-600">{match.score?.split('-')[1] || '0'}</span>
+              </div>
+            </div>
+            
+            <div className="mt-4 pt-3 border-t border-blue-500/5 flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[9px] font-bold text-slate-400">HDP:</span>
+                <span className="text-[10px] font-black text-blue-500">{match.hdp}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1">
+                  <span className="text-[9px] font-bold text-slate-400">H:</span>
+                  <span className="text-[10px] font-black text-slate-800">{match.homeOdds}</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="text-[9px] font-bold text-slate-400">A:</span>
+                  <span className="text-[10px] font-black text-slate-800">{match.awayOdds}</span>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -4545,20 +6010,20 @@ function TopUpModal({ userId, onClose, onSuccess }: { userId: number, onClose: (
       <motion.div 
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl"
+        className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg border border-blue-500/10 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl"
       >
-        <div className="p-6 border-b border-slate-800 flex justify-between items-center bg-gradient-to-r from-green-900/20 to-slate-900">
-          <h2 className="text-xl font-bold text-white flex items-center gap-2">
+        <div className="p-6 border-b border-blue-500/10 flex justify-between items-center bg-gradient-to-r from-green-900/20 to-slate-900">
+          <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
             <Plus className="text-green-500" /> เติมเงินเข้าระบบ
           </h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-800 transition-colors">
             <X size={24} />
           </button>
         </div>
         
         <form onSubmit={handleTopUp} className="p-6 space-y-6">
           {error && (
-            <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg text-red-500 text-sm flex items-center gap-2">
+            <div className="p-3 bg-blue-400/10 border border-blue-400/20 rounded-lg text-blue-500 text-sm flex items-center gap-2">
               <AlertCircle size={16} /> {error}
             </div>
           )}
@@ -4571,10 +6036,10 @@ function TopUpModal({ userId, onClose, onSuccess }: { userId: number, onClose: (
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="ระบุจำนวนเงิน เช่น 500"
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-4 text-white text-2xl font-bold focus:outline-none focus:ring-2 focus:ring-green-500 transition-all placeholder:text-slate-600"
+                className="w-full bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md border border-blue-500/20 rounded-xl px-4 py-4 text-slate-800 text-2xl font-bold focus:outline-none focus:ring-2 focus:ring-green-500 transition-all placeholder:text-slate-600"
                 autoFocus
               />
-              <div className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 font-bold">THB</div>
+              <div className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">THB</div>
             </div>
           </div>
 
@@ -4584,7 +6049,7 @@ function TopUpModal({ userId, onClose, onSuccess }: { userId: number, onClose: (
                 key={val}
                 type="button"
                 onClick={() => setAmount(val.toString())}
-                className="py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-slate-300 font-bold transition-colors text-sm"
+                className="py-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md hover:bg-slate-100 border border-blue-500/20 rounded-lg text-slate-400 font-bold transition-colors text-sm"
               >
                 +{val.toLocaleString()}
               </button>
@@ -4595,11 +6060,11 @@ function TopUpModal({ userId, onClose, onSuccess }: { userId: number, onClose: (
             <button 
               type="submit" 
               disabled={loading || !amount}
-              className="w-full py-4 bg-green-600 hover:bg-green-700 disabled:bg-slate-700 text-white font-bold rounded-xl shadow-lg shadow-green-900/20 transition-all flex items-center justify-center gap-2 text-lg"
+              className="w-full py-4 bg-green-600 hover:bg-green-700 disabled:bg-slate-100 text-slate-800 font-bold rounded-xl shadow-lg shadow-green-900/20 transition-all flex items-center justify-center gap-2 text-lg"
             >
               {loading ? "กำลังดำเนินการ..." : "ยืนยันการเติมเงิน"}
             </button>
-            <p className="text-center text-xs text-slate-500 mt-4">
+            <p className="text-center text-xs text-slate-400 mt-4">
               * นี่คือการจำลองการเติมเงินเพื่อทดสอบระบบเท่านั้น
             </p>
           </div>
@@ -4614,17 +6079,17 @@ function StatBar({ label, home, away, reverseColors = false }: { label: string, 
   const homePercent = (home / total) * 100;
   const awayPercent = (away / total) * 100;
 
-  const homeColor = reverseColors ? (home > away ? 'bg-red-500' : 'bg-slate-500') : (home > away ? 'bg-green-500' : 'bg-slate-500');
-  const awayColor = reverseColors ? (away > home ? 'bg-red-500' : 'bg-slate-500') : (away > home ? 'bg-green-500' : 'bg-slate-500');
+  const homeColor = reverseColors ? (home > away ? 'bg-blue-400' : 'bg-slate-500') : (home > away ? 'bg-green-500' : 'bg-slate-500');
+  const awayColor = reverseColors ? (away > home ? 'bg-blue-400' : 'bg-slate-500') : (away > home ? 'bg-green-500' : 'bg-slate-500');
 
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-sm">
-        <span className="font-bold text-white">{home}</span>
+        <span className="font-bold text-slate-800">{home}</span>
         <span className="text-slate-400">{label}</span>
-        <span className="font-bold text-white">{away}</span>
+        <span className="font-bold text-slate-800">{away}</span>
       </div>
-      <div className="flex h-2 bg-slate-800 rounded-full overflow-hidden gap-1">
+      <div className="flex h-2 bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md rounded-full overflow-hidden gap-1">
         <div className={`h-full ${homeColor} rounded-l-full`} style={{ width: `${homePercent}%` }} />
         <div className={`h-full ${awayColor} rounded-r-full`} style={{ width: `${awayPercent}%` }} />
       </div>

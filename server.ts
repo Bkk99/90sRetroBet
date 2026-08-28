@@ -469,59 +469,209 @@ async function startServer() {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: "/ws" });
 
-  const fetchAllGoal7Data = async () => {
-    console.log("Fetching all data from Goal7...");
-    // Use Thailand time (UTC+7)
-    const now = new Date();
-    const today = new Date(now.getTime() + (7 * 60 * 60 * 1000));
-    const dateStr = `${today.getUTCFullYear()}${String(today.getUTCMonth() + 1).padStart(2, '0')}${String(today.getUTCDate()).padStart(2, '0')}`;
+async function fetchEspnMatches(leagueId: string, dateLabel: string) {
+  try {
+    const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueId}/scoreboard`;
+    const res = await fetch(url);
+    if (!res.ok) return [];
+
+    const data = await res.json();
+    const espnLeagueName = data.leagues?.[0]?.name || leagueId;
+    const espnLeagueLogo = data.leagues?.[0]?.logos?.[0]?.href || "";
+
+    const league: any = {
+      id: `espn-${leagueId}-${dateLabel}`,
+      name: espnLeagueName,
+      country: "🌍",
+      logo: espnLeagueLogo,
+      matches: []
+    };
+
+    if (!data.events) return [];
+
+    data.events.forEach((event: any) => {
+      const competition = event.competitions?.[0];
+      if (!competition) return;
+
+      const homeCompetitor = competition.competitors.find((c: any) => c.homeAway === 'home');
+      const awayCompetitor = competition.competitors.find((c: any) => c.homeAway === 'away');
+
+      if (!homeCompetitor || !awayCompetitor) return;
+
+      const home = homeCompetitor.team.displayName;
+      const away = awayCompetitor.team.displayName;
+      const score = `${homeCompetitor.score || 0} - ${awayCompetitor.score || 0}`;
+      const status = event.status?.type?.name;
+      const isLive = status === 'STATUS_IN_PROGRESS';
+      const isFinished = status === 'STATUS_FINAL';
+      const minute = event.status?.displayValue || "";
+      const time = event.date ? new Date(event.date).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false }) : "";
+
+      // Mock Odds Generator (ESPN usually doesn't provide Malay odds directly in this endpoint)
+      const calculateOddsWithAdvantage = (isFavA = false) => {
+        let probA = 0.50 + (Math.random() * 0.04);
+        if (!isFavA) probA = 0.50 - (Math.random() * 0.04);
+        const probB = 1 - probA;
+        const houseEdge = 0.035;
+        const probAWithMargin = probA + houseEdge;
+        const probBWithMargin = probB + houseEdge;
+        const decimalA = 1 / probAWithMargin;
+        const decimalB = 1 / probBWithMargin;
+        const toMalay = (decimal: number) => {
+          let malay = decimal < 2.0 ? (decimal - 1) : (-1 / (decimal - 1));
+          if (malay > 0.99) malay = 0.99;
+          if (malay < -0.99) malay = -0.99;
+          return parseFloat(malay.toFixed(2));
+        };
+        return { home: toMalay(decimalA), away: toMalay(decimalB) };
+      };
+
+      const hdpOdds = calculateOddsWithAdvantage(Math.random() > 0.5);
+      const ouOdds = calculateOddsWithAdvantage(false);
+      const matchId = `espn-${event.id}`;
+
+      league.matches.push({
+        id: matchId,
+        liveId: event.id,
+        date: dateLabel,
+        time: time,
+        home: home,
+        away: away,
+        isHomeFavorite: Math.random() > 0.5,
+        isAwayFavorite: false,
+        hdp: "0.5",
+        homeOdds: hdpOdds.home,
+        awayOdds: hdpOdds.away,
+        ou: "2.5",
+        overOdds: ouOdds.home,
+        underOdds: ouOdds.away,
+        isLive: isLive,
+        isFinished: isFinished,
+        fullTimeText: minute,
+        score: isLive || isFinished ? score : "VS",
+        minute: isLive ? minute : "",
+        prediction: "N/A",
+        leagueName: league.name,
+        leagueLogo: league.logo,
+        source: 'ESPN'
+      });
+    });
+
+    return league.matches.length > 0 ? [league] : [];
+  } catch (e) {
+    console.error(`Error fetching ESPN data for ${leagueId}:`, e);
+    return [];
+  }
+}
+
+// Statistics for reporting
+let espnStats = {
+  newMatches: 0,
+  duplicates: 0,
+  totalMatches: 0,
+  newLeagues: [] as string[]
+};
+
+async function fetchAllSportsData() {
+  console.log("Fetching all sports data (Goal7 + ESPN)...");
+  const now = new Date();
+  const today = new Date(now.getTime() + (7 * 60 * 60 * 1000));
+  const dateStr = `${today.getUTCFullYear()}${String(today.getUTCMonth() + 1).padStart(2, '0')}${String(today.getUTCDate()).padStart(2, '0')}`;
+  
+  const tomorrow = new Date(today.getTime() + (24 * 60 * 60 * 1000));
+  const tomorrowDateStr = `${tomorrow.getUTCFullYear()}${String(tomorrow.getUTCMonth() + 1).padStart(2, '0')}${String(tomorrow.getUTCDate()).padStart(2, '0')}`;
+
+  const yesterday = new Date(today.getTime() - (24 * 60 * 60 * 1000));
+  const yesterdayDateStr = `${yesterday.getUTCFullYear()}${String(yesterday.getUTCMonth() + 1).padStart(2, '0')}${String(yesterday.getUTCDate()).padStart(2, '0')}`;
+
+  try {
+    const espnLeaguesToFetch = ['eng.1', 'esp.1', 'ger.1', 'ita.1', 'fra.1', 'uefa.champions'];
     
-    const tomorrow = new Date(today.getTime() + (24 * 60 * 60 * 1000));
-    const tomorrowDateStr = `${tomorrow.getUTCFullYear()}${String(tomorrow.getUTCMonth() + 1).padStart(2, '0')}${String(tomorrow.getUTCDate()).padStart(2, '0')}`;
+    const [goal7Today, goal7Tomorrow, goal7Yesterday, goal7Live, ...espnResults] = await Promise.all([
+      fetchGoal7Matches('https://goal7.co/%E0%B9%82%E0%B8%84%E0%B9%8A%E0%B8%94%E0%B8%95%E0%B8%B2%E0%B8%A3%E0%B8%B2%E0%B8%87%E0%B8%9A%E0%B8%AD%E0%B8%A5%E0%B8%A7%E0%B8%B1%E0%B8%99%E0%B8%99%E0%B8%B5%E0%B9%89/', dateStr),
+      fetchGoal7Matches('https://goal7.co/%E0%B9%82%E0%B8%84%E0%B9%8A%E0%B8%94%E0%B8%95%E0%B8%B2%E0%B8%A3%E0%B8%B2%E0%B8%87%E0%B8%9A%E0%B8%AD%E0%B8%A5%E0%B8%9E%E0%B8%A3%E0%B8%B8%E0%B9%88%E0%B8%87%E0%B8%99%E0%B8%B5%E0%B9%89/', tomorrowDateStr),
+      fetchGoal7Matches('https://goal7.co/%E0%B8%9C%E0%B8%A5%E0%B8%9A%E0%B8%AD%E0%B8%A5%E0%B9%80%E0%B8%A1%E0%B8%B7%E0%B9%88%E0%B8%AD%E0%B8%84%E0%B8%B7%E0%B8%99/', yesterdayDateStr),
+      fetchGoal7Matches('https://goal7.co/%E0%B8%9C%E0%B8%A5%E0%B8%9A%E0%B8%AD%E0%B8%A5%E0%B8%AA%E0%B8%94/', dateStr),
+      ...espnLeaguesToFetch.map(id => fetchEspnMatches(id, dateStr))
+    ]);
 
-    const yesterday = new Date(today.getTime() - (24 * 60 * 60 * 1000));
-    const yesterdayDateStr = `${yesterday.getUTCFullYear()}${String(yesterday.getUTCMonth() + 1).padStart(2, '0')}${String(yesterday.getUTCDate()).padStart(2, '0')}`;
+    const goal7Leagues = [...(goal7Today || []), ...(goal7Tomorrow || []), ...(goal7Yesterday || []), ...(goal7Live || [])];
+    const espnLeagues = espnResults.flat();
 
-    try {
-      const [goal7Today, goal7Tomorrow, goal7Yesterday, goal7Live] = await Promise.all([
-        fetchGoal7Matches('https://goal7.co/%E0%B9%82%E0%B8%84%E0%B9%8A%E0%B8%94%E0%B8%95%E0%B8%B2%E0%B8%A3%E0%B8%B2%E0%B8%87%E0%B8%9A%E0%B8%AD%E0%B8%A5%E0%B8%A7%E0%B8%B1%E0%B8%99%E0%B8%99%E0%B8%B5%E0%B9%89/', dateStr),
-        fetchGoal7Matches('https://goal7.co/%E0%B9%82%E0%B8%84%E0%B9%8A%E0%B8%94%E0%B8%95%E0%B8%B2%E0%B8%A3%E0%B8%B2%E0%B8%87%E0%B8%9A%E0%B8%AD%E0%B8%A5%E0%B8%9E%E0%B8%A3%E0%B8%B8%E0%B9%88%E0%B8%87%E0%B8%99%E0%B8%B5%E0%B9%89/', tomorrowDateStr),
-        fetchGoal7Matches('https://goal7.co/%E0%B8%9C%E0%B8%A5%E0%B8%9A%E0%B8%AD%E0%B8%A5%E0%B9%80%E0%B8%A1%E0%B8%B7%E0%B9%88%E0%B8%AD%E0%B8%84%E0%B8%B7%E0%B8%99/', yesterdayDateStr),
-        fetchGoal7Matches('https://goal7.co/%E0%B8%9C%E0%B8%A5%E0%B8%9A%E0%B8%AD%E0%B8%A5%E0%B8%AA%E0%B8%94/', dateStr) // Live page
-      ]);
-
-      const allLeagues = [...(goal7Today || []), ...(goal7Tomorrow || []), ...(goal7Yesterday || []), ...(goal7Live || [])];
-      
-      // Deduplicate leagues by ID
-      const uniqueLeaguesMap = new Map();
-      allLeagues.forEach(l => {
-        if (!uniqueLeaguesMap.has(l.id)) {
-          uniqueLeaguesMap.set(l.id, l);
-        } else {
-          // Merge matches
-          const existing = uniqueLeaguesMap.get(l.id);
-          if (!existing.logo || existing.logo.includes('blank') || existing.logo === '') {
-            if (l.logo && !l.logo.includes('blank') && l.logo !== '') {
-              existing.logo = l.logo;
-            }
+    const uniqueLeaguesMap = new Map();
+    
+    // Process Goal7
+    goal7Leagues.forEach(l => {
+      if (!uniqueLeaguesMap.has(l.id)) {
+        uniqueLeaguesMap.set(l.id, l);
+      } else {
+        const existing = uniqueLeaguesMap.get(l.id);
+        l.matches.forEach((m: any) => {
+          if (!existing.matches.find((em: any) => em.id === m.id)) {
+            existing.matches.push(m);
           }
-          l.matches.forEach((m: any) => {
-            if (!existing.matches.find((em: any) => em.id === m.id)) {
-              existing.matches.push(m);
-            }
-          });
+        });
+      }
+    });
+
+    let newCount = 0;
+    let dupCount = 0;
+    let newLeaguesList: string[] = [];
+
+    // Process ESPN with deduplication
+    espnLeagues.forEach(espnLeague => {
+      const filteredMatches = espnLeague.matches.filter((espnMatch: any) => {
+        let isDuplicate = false;
+        uniqueLeaguesMap.forEach(existingLeague => {
+          if (existingLeague.matches.some((m: any) => 
+            (m.home.toLowerCase().includes(espnMatch.home.toLowerCase()) || espnMatch.home.toLowerCase().includes(m.home.toLowerCase())) &&
+            (m.away.toLowerCase().includes(espnMatch.away.toLowerCase()) || espnMatch.away.toLowerCase().includes(m.away.toLowerCase()))
+          )) {
+            isDuplicate = true;
+          }
+        });
+        
+        if (isDuplicate) {
+          dupCount++;
+          return false;
         }
+        newCount++;
+        return true;
       });
 
-      return Array.from(uniqueLeaguesMap.values());
-    } catch (error) {
-      console.error("Error fetching Goal7 data:", error);
-      return [];
-    }
-  };
+      if (filteredMatches.length > 0) {
+        const newLeagueId = `espn-${espnLeague.name.replace(/\s+/g, '-').toLowerCase()}`;
+        if (!uniqueLeaguesMap.has(newLeagueId)) {
+          uniqueLeaguesMap.set(newLeagueId, { ...espnLeague, matches: filteredMatches, id: newLeagueId });
+          newLeaguesList.push(espnLeague.name);
+        } else {
+          const existing = uniqueLeaguesMap.get(newLeagueId);
+          existing.matches.push(...filteredMatches);
+        }
+      }
+    });
+
+    const finalLeagues = Array.from(uniqueLeaguesMap.values());
+    let totalMatches = 0;
+    finalLeagues.forEach(l => totalMatches += l.matches.length);
+
+    espnStats = {
+      newMatches: newCount,
+      duplicates: dupCount,
+      totalMatches: totalMatches,
+      newLeagues: newLeaguesList
+    };
+
+    console.log(`Integrated ESPN: ${newCount} added, ${dupCount} dups. Total: ${totalMatches}`);
+    return finalLeagues;
+  } catch (error) {
+    console.error("Error fetching sports data:", error);
+    return [];
+  }
+}
 
   // Initial fetch
-  apiLeagues = await fetchAllGoal7Data();
+  apiLeagues = await fetchAllSportsData();
   console.log(`Initial fetch: ${apiLeagues.length} leagues.`);
 
   // Ensure permanent admin exists
@@ -628,7 +778,7 @@ async function startServer() {
   // Consolidated Update Loop
   const runUpdateLoop = async () => {
     try {
-      const allNewLeagues = await fetchAllGoal7Data();
+      const allNewLeagues = await fetchAllSportsData();
       
       if (allNewLeagues.length === 0) return;
 
@@ -773,6 +923,10 @@ async function startServer() {
     const permissions = JSON.parse(user.permissions);
     return permissions.includes(requiredPermission);
   };
+
+  app.get("/api/admin/espn-status", (req, res) => {
+    res.json(espnStats);
+  });
 
   app.get("/api/admin/users", (req, res) => {
     const { adminPhone } = req.query;
@@ -1308,6 +1462,22 @@ async function startServer() {
     res.json({ status: "ok" });
   });
 
+  app.get("/api/search-team", async (req, res) => {
+    const { q } = req.query;
+    if (!q || typeof q !== 'string') {
+      return res.status(400).json({ error: "Missing team query" });
+    }
+    try {
+      const team = await sportService.searchTeam(q);
+      if (team) {
+        return res.json(team);
+      }
+      res.status(404).json({ error: "Team not found" });
+    } catch (error) {
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
   app.get("/api/team-logo", async (req, res) => {
     const { name } = req.query;
     if (!name || typeof name !== 'string') {
@@ -1327,7 +1497,6 @@ async function startServer() {
       }
       res.status(404).json({ error: "Team not found" });
     } catch (error) {
-      console.error("Error fetching team logo:", error);
       res.status(500).json({ error: "Internal server error" });
     }
   });
@@ -1343,6 +1512,26 @@ async function startServer() {
       res.json(data);
     } catch (error) {
       res.status(500).json({ error: "Error fetching player ratings" });
+    }
+  });
+
+  app.get("/api/match-statistics", async (req, res) => {
+    const { eventId } = req.query;
+    try {
+      const data = await sportService.getMatchStatistics(Number(eventId));
+      res.json(data);
+    } catch (error) {
+      res.status(500).json({ error: "Error fetching statistics" });
+    }
+  });
+
+  app.get("/api/match-media", async (req, res) => {
+    const { eventId } = req.query;
+    try {
+      const data = await sportService.getMatchMedia(Number(eventId));
+      res.json(data);
+    } catch (error) {
+      res.status(500).json({ error: "Error fetching media" });
     }
   });
 
