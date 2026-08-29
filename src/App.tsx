@@ -7,9 +7,11 @@ import {
   LayoutDashboard, Menu, Wallet, ArrowUpRight, ArrowDownLeft, Dices, RefreshCw, 
   Settings, Shield, Gift, BarChart3, FileText, CheckCircle, XCircle, Ban, Star, 
   CreditCard, Landmark, Filter, Calendar, Video, ExternalLink, Play, Send,
-  Mail, FileSpreadsheet, CalendarDays, Layout, ClipboardList, MessageSquare, Share2, Globe, Box
+  Mail, FileSpreadsheet, CalendarDays, Layout, ClipboardList, MessageSquare, Share2, Globe, Box, Sun, Moon
 } from 'lucide-react';
 import { UFABETAssistant } from './components/UFABETAssistant';
+import { WinParticles } from './components/WinParticles';
+import { H2HComparisonModal } from './components/H2HComparisonModal';
 
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, 
@@ -90,7 +92,7 @@ const NEWS_TICKER = [
   "🔥 ด่วน! โรนัลโด้ (R9) ย้ายซบ อินเตอร์ มิลาน ด้วยค่าตัวสถิติโลก",
   "⚽️ แมนฯ ยูไนเต็ด คว้าทริปเปิ้ลแชมป์สุดยิ่งใหญ่",
   "👟 เดวิด เบ็คแฮม เปิดตัวรองเท้าสตั๊ด Predator รุ่นใหม่",
-  "🏆 ปาร์ม่า ผงาดคว้าแชมป์ ยูฟ่า คัพ",
+  "🏆 ฟันธง! นิวคาสเซิ่ล (รอง) บุกแบ่งแต้ม เพลินอุรา",
   "⭐️ อลัน เชียเรอร์ ซัดแฮตทริกพานิวคาสเซิ่ลถล่มคู่แข่ง"
 ];
 
@@ -323,6 +325,23 @@ const MatchDetailView = ({ match, onBack, onAddToCalendar, onAddToTasks, onExpor
         <ChevronLeft size={20} /> Back
       </button>
       <div className="flex items-center gap-2">
+        <button 
+          onClick={() => {
+            if (navigator.share) {
+              navigator.share({
+                title: `${match.home} vs ${match.away}`,
+                text: `Check out the match: ${match.home} vs ${match.away} at ${match.time} (${match.leagueName})`,
+                url: window.location.href,
+              }).catch(console.error);
+            } else {
+              toast.error('Share not supported on this browser');
+            }
+          }}
+          className="p-2 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-600 hover:text-white transition-all shadow-sm"
+          title="Share"
+        >
+          <Share2 size={18} />
+        </button>
         {onExportToDocs && (
           <button 
             onClick={() => onExportToDocs(match)}
@@ -385,12 +404,93 @@ const MatchDetailView = ({ match, onBack, onAddToCalendar, onAddToTasks, onExpor
       </div>
     )}
 
+    {/* Bet Builder Section */}
+    <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-6 rounded-xl border border-blue-500/20 text-white shadow-xl">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-xl font-bold flex items-center gap-2"><Trophy size={20} className="text-yellow-400" /> Bet Builder</h3>
+        <span className="bg-white/20 px-2 py-1 rounded text-xs font-bold uppercase tracking-widest">High Odds</span>
+      </div>
+      <p className="text-blue-100 text-sm mb-4">Combine multiple outcomes for {match.home} vs {match.away} to get higher odds.</p>
+      <div className="space-y-3">
+        <div className="flex items-center justify-between bg-black/20 p-3 rounded-lg border border-white/10 hover:bg-black/30 transition-colors cursor-pointer">
+          <div className="flex items-center gap-3">
+            <input type="checkbox" className="w-4 h-4 rounded border-white/20 bg-white/10 text-blue-500 focus:ring-0" />
+            <span className="font-medium">{match.home} to Win</span>
+          </div>
+          <span className="font-bold text-yellow-400">@1.85</span>
+        </div>
+        <div className="flex items-center justify-between bg-black/20 p-3 rounded-lg border border-white/10 hover:bg-black/30 transition-colors cursor-pointer">
+          <div className="flex items-center gap-3">
+            <input type="checkbox" className="w-4 h-4 rounded border-white/20 bg-white/10 text-blue-500 focus:ring-0" />
+            <span className="font-medium">Over 2.5 Goals</span>
+          </div>
+          <span className="font-bold text-yellow-400">@1.90</span>
+        </div>
+        <div className="flex items-center justify-between bg-black/20 p-3 rounded-lg border border-white/10 hover:bg-black/30 transition-colors cursor-pointer">
+          <div className="flex items-center gap-3">
+            <input type="checkbox" className="w-4 h-4 rounded border-white/20 bg-white/10 text-blue-500 focus:ring-0" />
+            <span className="font-medium">Both Teams to Score</span>
+          </div>
+          <span className="font-bold text-yellow-400">@1.75</span>
+        </div>
+      </div>
+      <div className="mt-6 pt-4 border-t border-white/20 flex items-center justify-between">
+        <div>
+          <div className="text-xs text-blue-200">Combined Odds</div>
+          <div className="text-2xl font-bold text-yellow-400">@6.15</div>
+        </div>
+        <button className="px-6 py-2 bg-yellow-400 text-slate-900 font-bold rounded-lg hover:bg-yellow-300 transition-colors shadow-lg shadow-yellow-400/20">
+          Add to Slip
+        </button>
+      </div>
+    </div>
+
     <div className="bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md p-6 rounded-xl border border-blue-500/20">
       <h3 className="text-xl font-bold mb-4">Head-to-Head</h3>
       <p className="text-slate-400 italic">Head-to-head data is currently unavailable.</p>
     </div>
   </div>
 );
+
+const QuickViewModal = ({ item, onClose }: { item: BetHistoryItem, onClose: () => void }) => {
+  return (
+    <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      {item.status === 'win' && <WinParticles />}
+      <div className="bg-white/90 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 rounded-2xl p-6 max-w-lg w-full space-y-4 relative z-10" onClick={(e) => e.stopPropagation()}>
+        <div className="flex justify-between items-center border-b pb-3">
+          <div>
+            <h3 className="text-xl font-bold text-slate-800">บิลเดิมพัน #{item.id}</h3>
+            <span className="text-xs text-slate-500">{item.date}</span>
+          </div>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-800"><X size={24} /></button>
+        </div>
+        <div className="space-y-3">
+          {item.bets.map((bet, idx) => (
+            <div key={idx} className="bg-blue-50/50 p-3 rounded border border-blue-100">
+              <div className="flex justify-between items-center mb-1">
+                <span className="text-xs font-bold text-slate-700">{bet.match.home} vs {bet.match.away}</span>
+              </div>
+              <div className="flex justify-between items-center text-xs">
+                <span className="text-slate-600">ทาย: <span className="font-bold">{bet.type === 'home' ? bet.match.home : bet.type === 'away' ? bet.match.away : 'เสมอ'}</span></span>
+                <span className="font-bold text-slate-800">@{bet.odds.toFixed(2)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="border-t pt-3 flex justify-between items-center">
+          <div>
+            <div className="text-xs text-slate-500">ยอดเดิมพัน</div>
+            <div className="font-bold text-slate-800">{item.stake} ฿</div>
+          </div>
+          <div className="text-right">
+            <div className="text-xs text-slate-500">ชนะจะได้</div>
+            <div className="font-bold text-green-600 text-xl">{item.potentialWin} ฿</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const TeamDetailModal = ({ teamName, onClose }: { teamName: string, onClose: () => void }) => {
   const [teamInfo, setTeamInfo] = useState<any>(null);
@@ -807,9 +907,20 @@ export default function App() {
 
   const [selectedMatch, setSelectedMatch] = useState<any | null>(null);
   const [selectedTeam, setSelectedTeam] = useState<string | null>(null);
+  const [h2hMatch, setH2hMatch] = useState<{home: string, away: string} | null>(null);
+  const [expandedStatsMatchId, setExpandedStatsMatchId] = useState<string | null>(null);
   const [selectedLeagueForStandings, setSelectedLeagueForStandings] = useState<any | null>({ name: 'English Premier League', id: 'eng.1' });
   const [activeView, setActiveView] = useState<'main' | 'leagues' | 'standings' | 'matchDetail' | 'workspace'>('main');
   const [bets, setBets] = useState<SelectedBet[]>([]);
+  const [slipAnimation, setSlipAnimation] = useState(false);
+
+  useEffect(() => {
+    if (bets.length > 0) {
+      setSlipAnimation(true);
+      const t = setTimeout(() => setSlipAnimation(false), 300);
+      return () => clearTimeout(t);
+    }
+  }, [bets.length]);
   const [betHistory, setBetHistory] = useState<any[]>([]);
   const [isSlipOpen, setIsSlipOpen] = useState(false);
   const [isDesktopSlipOpen, setIsDesktopSlipOpen] = useState(true);
@@ -818,11 +929,12 @@ export default function App() {
   const [hasNewFinishedBets, setHasNewFinishedBets] = useState(false);
   const [activeTab, setActiveTab] = useState<'current' | 'history'>('current');
   const [tickerText, setTickerText] = useState("");
-  const [matchFilter, setMatchFilter] = useState<'live' | 'today' | 'upcoming' | 'results'>('today');
+  const [matchFilter, setMatchFilter] = useState<'live' | 'today' | 'upcoming' | 'results' | 'favorites'>('today');
   const [leagueFilter, setLeagueFilter] = useState<string>("ทั้งหมด");
   const [dateFilter, setDateFilter] = useState<string>('today');
   const [isLeaguePopupOpen, setIsLeaguePopupOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
   
   const [googleToken, setGoogleToken] = useState<string | null>(null);
   const [isWorkspaceInitialized, setIsWorkspaceInitialized] = useState(false);
@@ -1129,6 +1241,11 @@ export default function App() {
   const t = (key: keyof typeof TRANSLATIONS['th']) => (TRANSLATIONS[lang] as any)[key] || key;
 
   useEffect(() => {
+    // Request notification permission if not asked yet
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission();
+    }
+    
     // Real-time match status notifications for betslip
     const checkMatchStatuses = () => {
       if (bets.length === 0) return;
@@ -1143,6 +1260,7 @@ export default function App() {
         if (foundMatch) {
           const htKey = `${foundMatch.id}-ht`;
           const ftKey = `${foundMatch.id}-ft`;
+          const upcomingKey = `${foundMatch.id}-upcoming`;
           
           if (foundMatch.isFinished && !notifiedMatches.has(ftKey)) {
             toast.success(`จบเกมแล้ว! (FT)`, {
@@ -1156,6 +1274,28 @@ export default function App() {
               duration: 6000
             });
             setNotifiedMatches(prev => new Set(prev).add(htKey));
+          } else if (!foundMatch.isLive && !foundMatch.isFinished && foundMatch.time && !notifiedMatches.has(upcomingKey)) {
+            const now = new Date();
+            const [hours, minutes] = foundMatch.time.split(':').map(Number);
+            const matchTime = new Date();
+            matchTime.setHours(hours, minutes, 0, 0);
+            
+            const diffMs = matchTime.getTime() - now.getTime();
+            const diffMins = Math.floor(diffMs / 60000);
+            
+            if (diffMins > 0 && diffMins <= 15) {
+              if ("Notification" in window && Notification.permission === "granted") {
+                new Notification(`Match starting soon: ${foundMatch.home} vs ${foundMatch.away}`, {
+                  body: `The match in your bet slip starts in ${diffMins} minutes at ${foundMatch.time}.`
+                });
+              }
+              
+              toast.info(`Match starting soon!`, {
+                description: `${foundMatch.home} vs ${foundMatch.away} starts in ${diffMins} minutes!`,
+                duration: 8000
+              });
+              setNotifiedMatches(prev => new Set(prev).add(upcomingKey));
+            }
           }
         }
       });
@@ -1190,6 +1330,10 @@ export default function App() {
            thaiNow.getUTCMinutes().toString().padStart(2, '0') + ':' + 
            thaiNow.getUTCSeconds().toString().padStart(2, '0');
   });
+
+  const footballPulseColor = "#ff0000";
+  const footballLabelStyle = { color: '#ffffff', fontSize: '12px', lineHeight: '16px', borderColor: '#ffffff' };
+  const footballIconColor = "#ffe000";
 
   // Helper functions for date filtering (Using Thailand time UTC+7)
   const getTodayDateStr = () => {
@@ -1268,7 +1412,7 @@ export default function App() {
 
   const filteredLeagues = leagues.map(league => {
     // League Filter Logic
-    if (leagueFilter !== "ทั้งหมด" && league.name !== leagueFilter) {
+    if (leagueFilter !== "ทั้งหมด" && !league.name.toLowerCase().includes(leagueFilter.toLowerCase())) {
       return { ...league, matches: [] };
     }
 
@@ -1301,6 +1445,8 @@ export default function App() {
         passView = matchDate === tomorrowStr;
       } else if (matchFilter === 'results') {
         passView = matchDate < todayStr || !!match.isFinished;
+      } else if (matchFilter === 'favorites') {
+        passView = favorites.includes(match.home) || favorites.includes(match.away);
       }
 
       return passView;
@@ -1662,17 +1808,28 @@ export default function App() {
   };
 
   const toggleSubscription = (matchId: string) => {
-    setSubscribedMatches(prev => {
-      const next = new Set(prev);
-      if (next.has(matchId)) {
-        next.delete(matchId);
-        toast.info(lang === 'th' ? 'ยกเลิกการแจ้งเตือนแล้ว' : 'Unsubscribed from match');
-      } else {
-        next.add(matchId);
-        toast.success(lang === 'th' ? 'ตั้งค่าการแจ้งเตือนแล้ว' : 'Subscribed to match notifications');
-      }
-      return next;
-    });
+    if ('Notification' in window) {
+      Notification.requestPermission().then(permission => {
+        if (permission === 'granted') {
+          setSubscribedMatches(prev => {
+            const next = new Set(prev);
+            if (next.has(matchId)) {
+              next.delete(matchId);
+              toast.info(lang === 'th' ? 'ยกเลิกการแจ้งเตือนแล้ว' : 'Unsubscribed from match');
+            } else {
+              next.add(matchId);
+              toast.success(lang === 'th' ? 'ตั้งค่าการแจ้งเตือนแล้ว' : 'Subscribed to match notifications');
+              new Notification('retroBET', { body: lang === 'th' ? 'ตั้งค่าการแจ้งเตือนสำเร็จ!' : 'Notification set up successfully!' });
+            }
+            return next;
+          });
+        } else {
+          toast.error('Notification permission denied');
+        }
+      });
+    } else {
+      toast.error('Browser does not support notifications');
+    }
   };
 
   const removeBet = (matchId: string) => {
@@ -1894,6 +2051,16 @@ export default function App() {
       </AnimatePresence>
 
       <AnimatePresence>
+        {h2hMatch && (
+          <H2HComparisonModal 
+            home={h2hMatch.home}
+            away={h2hMatch.away}
+            onClose={() => setH2hMatch(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {selectedMatchDetails && (
           <MatchDetailsModal 
             match={selectedMatchDetails} 
@@ -1917,17 +2084,35 @@ export default function App() {
           </div>
           
           <div className="hidden md:flex items-center gap-6">
+            {/* Theme Toggle */}
+            <button
+              onClick={() => {
+                const newTheme = theme === 'light' ? 'dark' : 'light';
+                setTheme(newTheme);
+                if (newTheme === 'dark') {
+                  document.documentElement.classList.add('dark');
+                } else {
+                  document.documentElement.classList.remove('dark');
+                }
+              }}
+              className="p-2 rounded-full border border-slate-200 bg-white/50 text-slate-600 hover:bg-white shadow-sm transition-all"
+              title="Toggle Midnight 90s Mode"
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+
             {/* Language Toggle */}
             <div className="flex items-center bg-slate-100 p-1 rounded-full border border-slate-200 shadow-inner">
               <button 
                 onClick={() => setLang('th')}
-                className={`px-3 py-1 text-[10px] font-bold rounded-full transition-all duration-300 ${lang === 'th' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                style={{ fontStyle: 'normal', fontWeight: 'bold', color: '#ffffff' }}
+                className={`px-3 py-1 text-[10px] font-bold rounded-full transition-all duration-300 ${lang === 'th' ? 'bg-red-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
               >
                 ภาษาไทย
               </button>
               <button 
                 onClick={() => setLang('en')}
-                className={`px-3 py-1 text-[10px] font-bold rounded-full transition-all duration-300 ${lang === 'en' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                className={`px-3 py-1 text-[10px] font-bold rounded-full transition-all duration-300 ${lang === 'en' ? 'bg-red-600 shadow-sm text-white' : 'text-slate-400 hover:text-slate-600'}`}
               >
                 ENGLISH
               </button>
@@ -1988,7 +2173,7 @@ export default function App() {
             
             <button 
               onClick={() => setIsDesktopSlipOpen(!isDesktopSlipOpen)}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded transition-colors ${isDesktopSlipOpen ? 'bg-blue-500 text-white' : 'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 hover:bg-slate-100'}`}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded transition-all ${isDesktopSlipOpen ? 'bg-blue-500 text-white' : 'bg-white/60 backdrop-blur-lg shadow-sm border-white/40 backdrop-blur-md text-slate-400 hover:bg-slate-100'} ${slipAnimation ? 'scale-110 -rotate-6 shadow-xl text-white' : ''} ${slipAnimation && !isDesktopSlipOpen ? 'bg-blue-400' : ''}`}
             >
               <Receipt size={16} />
               {lang === 'th' ? 'บิลเดิมพัน' : 'Betslip'}
@@ -2059,9 +2244,14 @@ export default function App() {
                       : 'bg-white/60 border-transparent text-slate-600 hover:bg-white/80'
                   }`}
                 >
-                  <span className={activeSport === item.id ? 'text-slate-800' : 'text-blue-500'}>{item.icon}</span>
-                  <span className="text-xs tracking-wide">{item.label}</span>
-                  {item.id === 'football' && <span className="ml-auto w-2 h-2 bg-blue-400 rounded-full animate-pulse"></span>}
+                  <span className={activeSport === item.id ? 'text-slate-800' : 'text-blue-500'} style={item.id === 'football' ? { color: footballIconColor } : {}}>{item.icon}</span>
+                  <span className="text-xs tracking-wide" style={item.id === 'football' ? footballLabelStyle : {}}>{item.label}</span>
+                  {item.id === 'football' && (
+                    <span 
+                      className="ml-auto w-2 h-2 rounded-full animate-pulse" 
+                      style={{ backgroundColor: footballPulseColor, color: footballPulseColor, borderColor: footballPulseColor }}
+                    ></span>
+                  )}
                 </button>
               ))}
             </div>
@@ -2116,7 +2306,7 @@ export default function App() {
 
             {activeView !== 'main' ? renderView() : (
               <>
-                <LiveMatchScoreboard matches={liveMatches} onSelect={setSelectedMatchDetails} lang={lang} />
+                <LiveMatchScoreboard matches={liveMatches} onSelect={setSelectedMatchDetails} lang={lang} onTeamClick={(home, away) => setH2hMatch({home, away})} />
 
                 <div className="space-y-4 mb-4">
                   <div className="flex items-center justify-between px-2 py-1">
@@ -2125,7 +2315,8 @@ export default function App() {
                       <span className="text-[11px] font-bold text-blue-500 tracking-wider uppercase">
                         {matchFilter === 'live' ? t('liveMatches') : 
                          matchFilter === 'today' ? t('todayMatches') : 
-                         matchFilter === 'upcoming' ? t('upcomingSchedule') : t('matchResults')}
+                         matchFilter === 'upcoming' ? t('upcomingSchedule') : 
+                         matchFilter === 'favorites' ? (lang === 'th' ? 'รายการโปรด' : 'Favorites') : t('matchResults')}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -2154,15 +2345,16 @@ export default function App() {
                       { id: 'live', label: t('live'), icon: <div className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse" /> },
                       { id: 'today', label: t('today'), icon: <Clock size={12} /> },
                       { id: 'upcoming', label: t('upcoming'), icon: <Calendar size={12} /> },
-                      { id: 'results', label: t('results'), icon: <CheckCircle2 size={12} /> }
+                      { id: 'results', label: t('results'), icon: <CheckCircle2 size={12} /> },
+                      { id: 'favorites', label: lang === 'th' ? 'โปรด' : 'Favorites', icon: <Star size={12} /> }
                     ].map((view) => (
                       <button 
                         key={view.id}
                         onClick={() => setMatchFilter(view.id as any)}
                         className={`px-4 py-2 text-[10px] font-bold rounded-full whitespace-nowrap transition-all flex items-center gap-2 border ${
                           matchFilter === view.id 
-                            ? 'bg-blue-600 text-slate-800 border-blue-500 shadow-sm' 
-                            : 'bg-white/60 border-blue-500/10 text-slate-500 hover:bg-blue-50'
+                            ? 'bg-blue-600 text-white border-blue-500 shadow-sm' 
+                            : 'bg-white/60 border-blue-500/10 text-slate-900 hover:bg-blue-50'
                         }`}
                       >
                         {view.icon}
@@ -2222,7 +2414,7 @@ export default function App() {
                   <div className="bg-white/40 backdrop-blur-md border border-blue-500/10 rounded-lg overflow-hidden shadow-sm mb-4">
                     <div className="bg-sky-100/80 px-4 py-2.5 flex items-center gap-3 border-b border-blue-500/10">
                       <LeagueLogo src={league.logo} alt={league.name} fallback={league.country} />
-                      <span className="text-xs font-bold text-sky-800 uppercase tracking-widest">{league.name}</span>
+                      <span className="text-xs font-bold text-slate-900 uppercase tracking-widest">{league.name}</span>
                     </div>
                     <div className="divide-y divide-blue-500/5">
                       {league.matches.map((match, index) => {
@@ -2232,8 +2424,19 @@ export default function App() {
                            match.time !== league.matches[index-1].time);
 
                         return (
-                          <div key={match.id} className={`group hover:bg-blue-50/30 transition-colors ${match.isFinished ? 'opacity-60 grayscale' : ''} ${!isFirstOfGroup ? 'border-t-0' : ''}`}>
-                            <div className="grid grid-cols-12 gap-0 items-stretch">
+                          <div key={match.id} className={`relative group hover:bg-blue-50/30 transition-colors ${match.isFinished ? 'opacity-60 grayscale' : ''} ${!isFirstOfGroup ? 'border-t-0' : ''}`}>
+                            <AnimatePresence>
+                              {match.score && (
+                                <motion.div
+                                  key={`pulse-${match.score}`}
+                                  initial={{ opacity: 0.5, backgroundColor: "#FFD700" }}
+                                  animate={{ opacity: 0 }}
+                                  transition={{ duration: 1.5, ease: "easeOut" }}
+                                  className="absolute inset-0 pointer-events-none z-0"
+                                />
+                              )}
+                            </AnimatePresence>
+                            <div className="grid grid-cols-12 gap-0 items-stretch relative z-10">
                               {/* TIME Column */}
                               <div className={`col-span-1 px-4 border-r border-blue-500/5 flex flex-col items-center justify-center min-h-[80px] ${!isFirstOfGroup ? 'invisible h-0 py-0' : 'py-4'}`}>
                                 <span className="text-xs font-bold text-slate-800 leading-none mb-1">{match.time}</span>
@@ -2252,7 +2455,7 @@ export default function App() {
                                   <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2">
                                       <TeamLogo name={match.home} className="w-5 h-5" />
-                                      <span className={`text-xs font-bold ${match.isHomeFavorite ? 'text-blue-600' : 'text-slate-700'}`}>{match.home}</span>
+                                      <button onClick={(e) => { e.stopPropagation(); setH2hMatch({home: match.home, away: match.away}); }} className={`text-xs font-bold hover:underline ${match.isHomeFavorite ? 'text-blue-600' : 'text-slate-700'}`}>{match.home}</button>
                                       <button 
                                         onClick={(e) => { e.stopPropagation(); toggleFavorite(match.home); }}
                                         className={`transition-colors ${favorites.includes(match.home) ? 'text-yellow-400' : 'text-slate-200 hover:text-yellow-400'}`}
@@ -2267,7 +2470,7 @@ export default function App() {
                                   <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2">
                                       <TeamLogo name={match.away} className="w-5 h-5" />
-                                      <span className={`text-xs font-bold ${match.isAwayFavorite ? 'text-blue-600' : 'text-slate-700'}`}>{match.away}</span>
+                                      <button onClick={(e) => { e.stopPropagation(); setH2hMatch({home: match.home, away: match.away}); }} className={`text-xs font-bold hover:underline ${match.isAwayFavorite ? 'text-blue-600' : 'text-slate-700'}`}>{match.away}</button>
                                       <button 
                                         onClick={(e) => { e.stopPropagation(); toggleFavorite(match.away); }}
                                         className={`transition-colors ${favorites.includes(match.away) ? 'text-yellow-400' : 'text-slate-200 hover:text-yellow-400'}`}
@@ -2285,16 +2488,28 @@ export default function App() {
                                     <span className="text-blue-500/60 font-bold">💡 TIP:</span>
                                     <span className="italic truncate max-w-[150px]">{match.prediction || (lang === 'th' ? 'คาดว่าเจ้าบ้านจะทำเกมได้ดีกว่า' : 'Home team looks stronger')}</span>
                                   </div>
-                                  <button 
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      toggleSubscription(match.id);
-                                    }}
-                                    className={`flex items-center gap-1 transition-all hover:scale-110 ${subscribedMatches.has(match.id) ? 'text-blue-500' : 'text-slate-300 hover:text-blue-400'}`}
-                                    title={lang === 'th' ? 'แจ้งเตือนสกอร์' : 'Score Notifications'}
-                                  >
+                                  <div className="flex items-center gap-3">
+                                    <button 
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setExpandedStatsMatchId(prev => prev === match.id ? null : match.id);
+                                      }}
+                                      className={`flex items-center gap-1 transition-all hover:scale-110 ${expandedStatsMatchId === match.id ? 'text-blue-500' : 'text-slate-300 hover:text-blue-400'}`}
+                                      title="Toggle Stats"
+                                    >
+                                      <BarChart3 size={12} />
+                                    </button>
+                                    <button 
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleSubscription(match.id);
+                                      }}
+                                      className={`flex items-center gap-1 transition-all hover:scale-110 ${subscribedMatches.has(match.id) ? 'text-blue-500' : 'text-slate-300 hover:text-blue-400'}`}
+                                      title={lang === 'th' ? 'แจ้งเตือนสกอร์' : 'Score Notifications'}
+                                    >
                                     <Bell size={12} fill={subscribedMatches.has(match.id) ? 'currentColor' : 'none'} />
-                                  </button>
+                                    </button>
+                                  </div>
                                 </div>
                               </div>
 
@@ -2397,6 +2612,47 @@ export default function App() {
                             </button>
                           </div>
                         </div>
+
+                        {/* Collapsed Stats View */}
+                        <AnimatePresence>
+                          {expandedStatsMatchId === match.id && (
+                            <motion.div 
+                              initial={{ height: 0, opacity: 0 }}
+                              animate={{ height: 'auto', opacity: 1 }}
+                              exit={{ height: 0, opacity: 0 }}
+                              className="overflow-hidden bg-slate-50 border-t border-blue-500/5 relative z-10"
+                            >
+                              <div className="p-4 grid grid-cols-2 gap-8 max-w-2xl mx-auto">
+                                <div className="space-y-3">
+                                  <div className="text-center text-xs font-bold text-slate-500 mb-2">Possession</div>
+                                  <div className="flex justify-between items-center gap-4">
+                                    <span className="text-sm font-bold text-blue-600">{match.home}</span>
+                                    <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden flex">
+                                      <div className="bg-blue-500 h-full" style={{ width: '54%' }}></div>
+                                      <div className="bg-slate-400 h-full" style={{ width: '46%' }}></div>
+                                    </div>
+                                    <span className="text-sm font-bold text-slate-600">{match.away}</span>
+                                  </div>
+                                  <div className="flex justify-between text-xs text-slate-500 px-12">
+                                    <span>54%</span>
+                                    <span>46%</span>
+                                  </div>
+                                </div>
+                                <div className="space-y-3">
+                                  <div className="text-center text-xs font-bold text-slate-500 mb-2">Shots (On Target)</div>
+                                  <div className="flex justify-between items-center gap-4">
+                                    <span className="text-sm font-bold text-blue-600">12 (5)</span>
+                                    <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden flex">
+                                      <div className="bg-blue-500 h-full" style={{ width: '60%' }}></div>
+                                      <div className="bg-slate-400 h-full" style={{ width: '40%' }}></div>
+                                    </div>
+                                    <span className="text-sm font-bold text-slate-600">8 (3)</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
                     );
                   })}
@@ -4640,6 +4896,7 @@ function BetSlip({
   const [showSuccess, setShowSuccess] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [selectedHistory, setSelectedHistory] = useState<BetHistoryItem | null>(null);
+  const [quickViewItem, setQuickViewItem] = useState<BetHistoryItem | null>(null);
   const [isBetsCollapsed, setIsBetsCollapsed] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -5207,7 +5464,7 @@ function BetSlip({
                   <div 
                     key={item.id} 
                     onClick={() => setSelectedHistory(item)}
-                    className="bg-white/60 p-3 rounded border border-slate-400 cursor-pointer hover:bg-white transition-colors relative overflow-hidden"
+                    className="bg-white/60 p-3 rounded border border-slate-400 cursor-pointer hover:bg-white transition-colors relative overflow-hidden group"
                   >
                     {/* Status Ribbon */}
                     <div className={`absolute top-0 right-0 px-2 py-0.5 text-[8px] font-bold uppercase text-slate-800 ${
@@ -5233,9 +5490,21 @@ function BetSlip({
                     </div>
                     <div className="flex justify-between items-center text-sm">
                       <span className="text-slate-600">เดิมพัน: <span className="font-bold text-slate-900">{item.stake}</span></span>
-                      <span className={`${item.status === 'win' ? 'text-green-600' : 'text-sky-600'} font-bold`}>
-                        {item.status === 'win' ? `ได้: ${item.potentialWin}` : `ชนะ: ${item.potentialWin}`}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className={`${item.status === 'win' ? 'text-green-600' : 'text-sky-600'} font-bold`}>
+                          {item.status === 'win' ? `ได้: ${item.potentialWin}` : `ชนะ: ${item.potentialWin}`}
+                        </span>
+                        <button 
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setQuickViewItem(item);
+                          }}
+                          className="p-1 bg-blue-100 text-blue-600 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-blue-200"
+                          title="Quick View"
+                        >
+                          <Eye size={14} />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))
@@ -5305,7 +5574,14 @@ function BetSlip({
 
       </div>
 
-      
+      <AnimatePresence>
+        {quickViewItem && (
+          <QuickViewModal 
+            item={quickViewItem} 
+            onClose={() => setQuickViewItem(null)} 
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -5879,7 +6155,7 @@ function MatchDetailsModal({
   );
 }
 
-function LiveMatchScoreboard({ matches, onSelect, lang }: { matches: Match[], onSelect: (match: Match) => void, lang: 'th' | 'en' }) {
+function LiveMatchScoreboard({ matches, onSelect, lang, onTeamClick }: { matches: Match[], onSelect: (match: Match) => void, lang: 'th' | 'en', onTeamClick?: (home: string, away: string) => void }) {
   const t = (key: keyof typeof TRANSLATIONS['th']) => (TRANSLATIONS[lang] as any)[key] || key;
   if (matches.length === 0) return null;
 
@@ -5929,14 +6205,22 @@ function LiveMatchScoreboard({ matches, onSelect, lang }: { matches: Match[], on
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <TeamLogo name={match.home} className="w-6 h-6" />
-                  <span className={`text-sm font-bold ${match.isHomeFavorite ? 'text-blue-600' : 'text-slate-800'}`}>{match.home}</span>
+                  {onTeamClick ? (
+                    <button onClick={(e) => { e.stopPropagation(); onTeamClick(match.home, match.away); }} className={`text-sm font-bold hover:underline ${match.isHomeFavorite ? 'text-blue-600' : 'text-slate-800'}`}>{match.home}</button>
+                  ) : (
+                    <span className={`text-sm font-bold ${match.isHomeFavorite ? 'text-blue-600' : 'text-slate-800'}`}>{match.home}</span>
+                  )}
                 </div>
                 <span className="text-lg font-black text-blue-600">{match.score?.split('-')[0] || '0'}</span>
               </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <TeamLogo name={match.away} className="w-6 h-6" />
-                  <span className={`text-sm font-bold ${match.isAwayFavorite ? 'text-blue-600' : 'text-slate-800'}`}>{match.away}</span>
+                  {onTeamClick ? (
+                    <button onClick={(e) => { e.stopPropagation(); onTeamClick(match.home, match.away); }} className={`text-sm font-bold hover:underline ${match.isAwayFavorite ? 'text-blue-600' : 'text-slate-800'}`}>{match.away}</button>
+                  ) : (
+                    <span className={`text-sm font-bold ${match.isAwayFavorite ? 'text-blue-600' : 'text-slate-800'}`}>{match.away}</span>
+                  )}
                 </div>
                 <span className="text-lg font-black text-blue-600">{match.score?.split('-')[1] || '0'}</span>
               </div>
