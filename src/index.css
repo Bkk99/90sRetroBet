@@ -1,18 +1,35 @@
 @import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;900&family=Prompt:wght@400;600;700&display=swap');
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Kanit", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "VT323", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Kanit", "Prompt", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* =========================================
+   LIGHT THEME: ขาว + ฟ้า (Clean White & Sky Blue)
+   ========================================= */
+:root {
+  --color-bg-body: #f0f7ff;
+  --color-text-main: #0f172a;
+  --color-text-muted: #64748b;
+  --color-card-bg: #ffffff;
+  --color-card-sub: #f8fafc;
+  --color-border: #e2e8f0;
+  --color-accent-blue: #0284c7;
+  --color-accent-sky: #38bdf8;
 }
 
 body {
-  font-family: "Kanit", sans-serif;
-  background-color: #f8fafc;
-  color: #0f172a;
+  font-family: "Kanit", "Prompt", sans-serif;
+  background-color: var(--color-bg-body);
+  color: var(--color-text-main);
   overflow-x: hidden;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
-/* Aura Background Effect */
+/* Light Mode Background Subtle Aura */
 body::before {
   content: "";
   position: fixed;
@@ -21,54 +38,225 @@ body::before {
   width: 200%;
   height: 200%;
   background: 
-    radial-gradient(circle at 50% 20%, rgba(59, 130, 246, 0.08) 0%, transparent 40%),
-    radial-gradient(circle at 80% 50%, rgba(16, 185, 129, 0.06) 0%, transparent 40%),
-    radial-gradient(circle at 20% 80%, rgba(99, 102, 241, 0.06) 0%, transparent 40%);
+    radial-gradient(circle at 50% 20%, rgba(56, 189, 248, 0.12) 0%, transparent 40%),
+    radial-gradient(circle at 80% 50%, rgba(2, 132, 199, 0.08) 0%, transparent 40%),
+    radial-gradient(circle at 20% 80%, rgba(59, 130, 246, 0.08) 0%, transparent 40%);
   z-index: -2;
-  animation: auraRotate 60s linear infinite;
-}
-
-body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-  opacity: 0.02;
-  z-index: -1;
   pointer-events: none;
 }
 
-@keyframes auraRotate {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+/* =========================================
+   DARK THEME: ดำ + ฟ้าขาว (Midnight Navy & Electric Sky Blue & Crisp White)
+   ========================================= */
+html.dark {
+  --color-bg-body: #080d1a;
+  --color-text-main: #f8fafc;
+  --color-text-muted: #94a3b8;
+  --color-card-bg: #0f172a;
+  --color-card-sub: #1e293b;
+  --color-border: #1e3a5f;
+  --color-accent-blue: #38bdf8;
+  --color-accent-sky: #7dd3fc;
 }
 
-/* Paper receipt effect */
-.receipt-top {
-  background-image: radial-gradient(#fef08a 4px, transparent 4px);
-  background-size: 12px 12px;
-  background-position: -4px -4px;
-  background-repeat: repeat-x;
-  height: 8px;
-  width: 100%;
-  position: absolute;
-  top: -4px;
-  left: 0;
+html.dark body {
+  background-color: #080d1a;
+  color: #f8fafc;
 }
 
-.receipt-bottom {
-  background-image: radial-gradient(transparent 4px, #fef08a 4px);
-  background-size: 12px 12px;
-  background-position: -4px -4px;
-  background-repeat: repeat-x;
-  height: 8px;
-  width: 100%;
-  position: absolute;
-  bottom: -4px;
-  left: 0;
+html.dark body::before {
+  background: 
+    radial-gradient(circle at 50% 20%, rgba(14, 165, 233, 0.18) 0%, transparent 40%),
+    radial-gradient(circle at 80% 50%, rgba(2, 132, 199, 0.12) 0%, transparent 40%),
+    radial-gradient(circle at 20% 80%, rgba(56, 189, 248, 0.1) 0%, transparent 40%);
 }
 
-/* Utilities */
+/* Dark Mode Comprehensive Overrides */
+html.dark header {
+  background-color: rgba(15, 23, 42, 0.92) !important;
+  border-bottom-color: rgba(56, 189, 248, 0.2) !important;
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5) !important;
+}
+
+html.dark .bg-white,
+html.dark .bg-white\/95,
+html.dark .bg-white\/90,
+html.dark .bg-white\/80,
+html.dark .bg-white\/70,
+html.dark .bg-white\/60,
+html.dark .bg-white\/50 {
+  background-color: #0f172a !important;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-100 {
+  background-color: #1e293b !important;
+}
+
+html.dark .bg-blue-50,
+html.dark .bg-blue-50\/50,
+html.dark .bg-sky-50 {
+  background-color: #132238 !important;
+}
+
+html.dark .bg-sky-200 {
+  background-color: #1e293b !important;
+  color: #f8fafc !important;
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-800,
+html.dark .text-slate-700 {
+  color: #ffffff !important;
+}
+
+html.dark .text-slate-600,
+html.dark .text-slate-500 {
+  color: #e2e8f0 !important;
+}
+
+html.dark .text-slate-400,
+html.dark .text-slate-300 {
+  color: #cbd5e1 !important;
+}
+
+html.dark .text-blue-500,
+html.dark .text-blue-600 {
+  color: #38bdf8 !important;
+}
+
+html.dark .text-emerald-500,
+html.dark .text-emerald-600 {
+  color: #34d399 !important;
+}
+
+/* Explicit Favorite Red & Tip Yellow Guarantees */
+.text-red-600,
+.text-red-500,
+html.dark .text-red-600,
+html.dark .text-red-500,
+html.dark .text-red-400 {
+  color: #ef4444 !important;
+}
+
+.text-amber-500,
+.text-amber-600,
+.text-amber-700,
+html.dark .text-amber-300,
+html.dark .text-amber-400,
+html.dark .text-amber-200 {
+  color: #f59e0b !important;
+}
+
+html.dark .text-amber-300,
+html.dark .text-amber-200 {
+  color: #fde047 !important;
+}
+
+/* Match card and row dark background matching odds set */
+html.dark .bg-white\/80,
+html.dark .bg-white\/60,
+html.dark .bg-white\/50,
+html.dark .bg-white\/40,
+html.dark .bg-white {
+  background-color: #0d1527 !important;
+}
+
+/* Active tab & league bar text guarantee */
+button.bg-blue-600,
+button.bg-blue-600 span,
+.bg-blue-600,
+.bg-blue-600 span,
+.bg-blue-600.text-white,
+.bg-blue-600 .text-white {
+  color: #ffffff !important;
+}
+
+html.dark .border-slate-200,
+html.dark .border-slate-100,
+html.dark .border-slate-300,
+html.dark .border-slate-700,
+html.dark .border-slate-800,
+html.dark .border-blue-500\/10,
+html.dark .border-blue-500\/5,
+html.dark .border-blue-500\/20,
+html.dark .border-white\/40,
+html.dark .border-white\/20,
+html.dark .border-white\/10 {
+  border-color: rgba(56, 189, 248, 0.18) !important;
+}
+
+/* Odds button in dark mode */
+html.dark button.bg-white\/80,
+html.dark button.bg-white,
+html.dark button.bg-slate-50 {
+  background-color: #152033 !important;
+  border-color: rgba(56, 189, 248, 0.25) !important;
+}
+
+html.dark button.bg-white\/80:hover,
+html.dark button.bg-white:hover,
+html.dark button.bg-slate-50:hover {
+  background-color: #1e304d !important;
+  border-color: rgba(56, 189, 248, 0.5) !important;
+}
+
+/* Modals & Dialogs in dark mode */
+html.dark .rounded-2xl.bg-white,
+html.dark .rounded-xl.bg-white,
+html.dark .rounded-2xl.bg-slate-900,
+html.dark .rounded-2xl.bg-white\/95 {
+  background-color: #0f172a !important;
+  border: 1px solid rgba(56, 189, 248, 0.25) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8), 0 0 25px rgba(56, 189, 248, 0.1) !important;
+}
+
+/* Form Controls in dark mode */
+html.dark input,
+html.dark select,
+html.dark textarea {
+  background-color: #1e293b !important;
+  color: #f8fafc !important;
+  border-color: rgba(56, 189, 248, 0.25) !important;
+}
+
+html.dark input:focus,
+html.dark select:focus,
+html.dark textarea:focus {
+  border-color: #38bdf8 !important;
+  outline: none !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25) !important;
+}
+
+/* Ticker text gradient heading in dark mode */
+html.dark h1 .bg-clip-text {
+  background-image: linear-gradient(to right, #ffffff, #7dd3fc) !important;
+}
+
+/* Goal Badge pulse */
+@keyframes goalPulse {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.7); }
+  70% { transform: scale(1.05); box-shadow: 0 0 0 12px rgba(14, 165, 233, 0); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(14, 165, 233, 0); }
+}
+
+@keyframes marquee {
+  0% { transform: translateX(100vw); }
+  100% { transform: translateX(-100%); }
+}
+
+.animate-marquee {
+  animation: marquee 120s linear infinite;
+}
+.animate-marquee:hover, .group\/ticker:hover .animate-marquee {
+  animation-play-state: paused;
+}
+
+.goal-badge-anim {
+  animation: goalPulse 1.5s infinite;
+}
+
+/* Custom scrollbars */
 .scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -77,14 +265,7 @@ body::after {
   display: none;
 }
 
-/* Modern Sports Hub Dark Mode */
-html.dark body {
-  background-color: #0b0f19;
-  color: #f1f5f9;
-}
-html.dark body::before {
-  background: 
-    radial-gradient(circle at 50% 20%, rgba(30, 58, 138, 0.15) 0%, transparent 40%),
-    radial-gradient(circle at 80% 50%, rgba(6, 78, 59, 0.12) 0%, transparent 40%),
-    radial-gradient(circle at 20% 80%, rgba(49, 46, 129, 0.12) 0%, transparent 40%);
+/* User style override: div#root:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > aside:nth-of-type(1) > div:nth-of-type(1) > button:nth-of-type(2) > span:nth-of-type(2) */
+div#root:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > aside:nth-of-type(1) > div:nth-of-type(1) > button:nth-of-type(2) > span:nth-of-type(2) {
+  color: #000000 !important;
 }

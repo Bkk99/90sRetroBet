@@ -1,5 +1,6 @@
 {
   "name": "90s RetroBet",
   "description": "เว็บบอลสไตล์ยุค 90 ผสมผสานความคลาสสิคของบิลกระดาษและการกาบอลด้วยปากกาแดง เข้ากับ UI ที่ทันสมัย",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

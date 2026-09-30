@@ -1,0 +1,27 @@
+{
+  "entities": {
+    "LeagueSubscription": {
+      "title": "League Subscription",
+      "description": "User subscription to league match notifications",
+      "type": "object",
+      "properties": {
+        "leagues": {
+          "type": "array",
+          "description": "List of league names followed by user"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of last modification"
+        }
+      },
+      "required": ["leagues"]
+    }
+  },
+  "firestore": {
+    "/league_subscriptions/{userId}": {
+      "schema": "LeagueSubscription",
+      "description": "Stores user followed leagues for real-time push notifications"
+    }
+  }
+}

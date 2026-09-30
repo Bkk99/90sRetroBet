@@ -8,6 +8,7 @@ import * as cheerio from "cheerio";
 import Database from "better-sqlite3";
 import crypto from "crypto";
 import * as sportService from "./src/services/sportService";
+import { seedLeoLogosToDatabase } from "./src/services/seedLeoLogos";
 
 // Database Setup
 import fs from "fs";
@@ -175,6 +176,7 @@ const seedRoles = () => {
   }
 };
 seedRoles();
+seedLeoLogosToDatabase(db);
 
 // Add status column if it doesn't exist
 try {
@@ -1433,7 +1435,7 @@ async function fetchAllSportsData() {
   });
 
   app.post("/api/user/topup", (req, res) => {
-    const { userId, amount } = req.body;
+    const { userId, amount, method } = req.body;
     if (!userId || !amount || amount <= 0) {
       return res.status(400).json({ error: "ข้อมูลไม่ถูกต้อง" });
     }
@@ -1446,9 +1448,37 @@ async function fetchAllSportsData() {
       
       const newCredit = user.credit + amount;
       db.prepare("UPDATE users SET credit = ? WHERE id = ?").run(newCredit, userId);
-      res.json({ success: true, newCredit });
+
+      // Record transaction history
+      const txMethod = method || 'qr_code';
+      const insertTx = db.prepare(`
+        INSERT INTO transactions (user_id, type, amount, status, method) 
+        VALUES (?, 'deposit', ?, 'completed', ?)
+      `);
+      const info = insertTx.run(userId, amount, txMethod);
+
+      res.json({ success: true, newCredit, transactionId: info.lastInsertRowid });
     } catch (error) {
       res.status(500).json({ error: "เกิดข้อผิดพลาดในการเติมเงิน" });
+    }
+  });
+
+  app.get("/api/user/transactions/:userId", (req, res) => {
+    const { userId } = req.params;
+    if (!userId) {
+      return res.status(400).json({ error: "Missing userId" });
+    }
+    try {
+      const transactions = db.prepare(`
+        SELECT id, user_id, type, amount, status, method, bank_details, created_at, updated_at 
+        FROM transactions 
+        WHERE user_id = ? 
+        ORDER BY created_at DESC 
+        LIMIT 100
+      `).all(userId);
+      res.json({ transactions });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch user transactions" });
     }
   });
 
@@ -1489,15 +1519,64 @@ async function fetchAllSportsData() {
     }
 
     try {
+      // 0. Primary Database check (team_logos table populated from Leo4815162342/football-logos)
+      try {
+        const cleanName = name.trim();
+        const dbLogo = db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) = LOWER(?) LIMIT 1").get(cleanName) as any;
+        if (dbLogo && dbLogo.logo_url) {
+          teamLogoCache.set(name, dbLogo.logo_url);
+          return res.json({ logo: dbLogo.logo_url, source: 'database' });
+        }
+
+        // Substring search in database
+        const likeLogo = db.prepare("SELECT logo_url FROM team_logos WHERE team_name LIKE ? LIMIT 1").get(`%${cleanName}%`) as any;
+        if (likeLogo && likeLogo.logo_url) {
+          teamLogoCache.set(name, likeLogo.logo_url);
+          return res.json({ logo: likeLogo.logo_url, source: 'database_fuzzy' });
+        }
+      } catch (dbErr) {
+        console.warn("DB logo lookup error:", dbErr);
+      }
+
+      // Primary: RapidAPI (Soccer API)
       const team = await sportService.searchTeam(name);
       if (team && team.id) {
         const logo = await sportService.getTeamLogo(team.id);
         teamLogoCache.set(name, logo);
         return res.json({ logo });
       }
+
+      // Secondary Fallback: TheSportsDB API (Free, no auth)
+      const tsdbRes = await fetch(`https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encodeURIComponent(name)}`);
+      if (tsdbRes.ok) {
+        const tsdbData = await tsdbRes.json();
+        if (tsdbData && tsdbData.teams && tsdbData.teams.length > 0) {
+          const logo = tsdbData.teams[0].strBadge;
+          if (logo) {
+            teamLogoCache.set(name, logo);
+            return res.json({ logo });
+          }
+        }
+      }
+
       res.status(404).json({ error: "Team not found" });
     } catch (error) {
       res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  // Logo Database Information & Search Endpoint
+  app.get("/api/team-logos/database", (req, res) => {
+    try {
+      const count = db.prepare("SELECT COUNT(*) as total FROM team_logos").get() as any;
+      const sample = db.prepare("SELECT team_name, logo_url, source FROM team_logos ORDER BY id DESC LIMIT 50").all();
+      res.json({
+        totalLogos: count?.total || 0,
+        source: "https://github.com/Leo4815162342/football-logos.git",
+        sample
+      });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
     }
   });
 
@@ -1540,8 +1619,41 @@ async function fetchAllSportsData() {
     const query = new URLSearchParams(req.query as any).toString();
     const token = process.env.SOCCER_API_KEY;
     
+    // Handle standings requests with rich fallback if token missing or API fails
+    if (endpoint.startsWith("standings")) {
+      const leagueId = endpoint.replace("standings/", "").replace("standings", "").trim() || "eng.1";
+      if (token) {
+        try {
+          const url = `https://soccer-scores-live.p.rapidapi.com/soccer/${endpoint}${query ? `?${query}` : ''}`;
+          const response = await fetch(url, {
+            headers: {
+              'x-rapidapi-key': token,
+              'x-rapidapi-host': 'soccer-scores-live.p.rapidapi.com',
+              'Content-Type': 'application/json'
+            }
+          });
+          if (response.ok) {
+            const data = await response.json();
+            if (data && (data.table || Array.isArray(data))) {
+              return res.json(data);
+            }
+          }
+        } catch (error) {
+          // Fall through to fallback
+        }
+      }
+      const fallbackTable = sportService.getFallbackStandingsByLeagueId(leagueId);
+      return res.json({ table: fallbackTable });
+    }
+
     if (!token) {
-      return res.status(500).json({ error: "Soccer API token not configured" });
+      if (endpoint === 'leagues') {
+        return res.json(apiLeagues || []);
+      }
+      if (endpoint === 'today') {
+        return res.json(liveMatches || []);
+      }
+      return res.json({ status: 'ok', data: [] });
     }
 
     try {
@@ -1553,11 +1665,21 @@ async function fetchAllSportsData() {
           'Content-Type': 'application/json'
         }
       });
+      if (!response.ok) {
+        if (endpoint.startsWith("standings")) {
+          const leagueId = endpoint.replace("standings/", "").trim();
+          return res.json({ table: sportService.getFallbackStandingsByLeagueId(leagueId) });
+        }
+        return res.json({ status: 'ok', data: [] });
+      }
       const data = await response.json();
       res.json(data);
     } catch (error) {
-      console.error("Error fetching Soccer API data:", error);
-      res.status(500).json({ error: "Failed to fetch Soccer API data" });
+      if (endpoint.startsWith("standings")) {
+        const leagueId = endpoint.replace("standings/", "").trim();
+        return res.json({ table: sportService.getFallbackStandingsByLeagueId(leagueId) });
+      }
+      res.json({ status: 'ok', data: [] });
     }
   });
 
@@ -1579,6 +1701,15 @@ async function fetchAllSportsData() {
     });
     app.use(vite.middlewares);
   } else {
+    // Serve static files with proper cache control (no-cache for index.html to avoid stale domain cache)
+    app.use((req, res, next) => {
+      if (req.path === '/' || req.path.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      }
+      next();
+    });
     app.use(express.static("dist"));
   }
 
