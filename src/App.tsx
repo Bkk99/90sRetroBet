@@ -20,6 +20,10 @@ import { MatchPossessionMiniChart } from './components/MatchPossessionMiniChart'
 import { MatchStatsAndTipModal } from './components/MatchStatsAndTipModal';
 import { DepositHistoryModal } from './components/DepositHistoryModal';
 import { DepositAnalytics } from './components/DepositAnalytics';
+import { TeamLogo } from './components/TeamLogo';
+import { TournamentHeader } from './components/TournamentHeader';
+import { CasinoSuiteView } from './components/CasinoSuiteView';
+import { MarketingSuite } from './components/MarketingSuite';
 import { getFootballLogoUrl } from './services/footballLogos';
 import { 
   subscribeToFollowedLeagues, 
@@ -740,111 +744,7 @@ const RedMarker = () => (
   />
 );
 
-function TeamLogo({ name, className = "w-8 h-8" }: { name: string, className?: string }) {
-  const directRepoLogo = useMemo(() => getFootballLogoUrl(name), [name]);
-  const cached = name ? logoCache.get(name) : null;
-  const [logo, setLogo] = useState<string | null>(directRepoLogo || (cached && cached !== 'NOT_FOUND' ? cached : null));
-  const [fallbackCount, setFallbackCount] = useState(cached === 'NOT_FOUND' ? 2 : 0);
 
-  useEffect(() => {
-    // Reset state when name changes
-    const newDirectLogo = getFootballLogoUrl(name);
-    const newCached = logoCache.get(name);
-    
-    if (newDirectLogo) {
-      setLogo(newDirectLogo);
-      setFallbackCount(0);
-      return;
-    }
-    
-    if (newCached === 'NOT_FOUND') {
-      setLogo(null);
-      setFallbackCount(2);
-      return;
-    }
-    
-    if (newCached) {
-      setLogo(newCached);
-      setFallbackCount(0);
-      return;
-    }
-    
-    setLogo(null);
-    setFallbackCount(0);
-    
-    if (!name) return;
-    
-    const fetchLogo = async () => {
-      try {
-        const res = await fetch(`/api/team-logo?name=${encodeURIComponent(name)}`);
-        if (!res.ok) throw new Error('Failed to fetch');
-        const data = await res.json();
-        if (data && data.logo) {
-          logoCache.set(name, data.logo);
-          setLogo(data.logo);
-          return;
-        }
-        logoCache.set(name, 'NOT_FOUND');
-        setFallbackCount(1);
-      } catch (err) {
-        logoCache.set(name, 'NOT_FOUND');
-        setFallbackCount(1);
-      }
-    };
-
-    fetchLogo();
-  }, [name]);
-
-  // Generate initials for fallback
-  const getInitials = (n: string) => {
-    if (!n) return "?";
-    const parts = n.trim().split(/\s+/);
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
-    }
-    return n.substring(0, 3).toUpperCase();
-  };
-
-  const getTeamGradient = (n: string) => {
-    let hash = 0;
-    for (let i = 0; i < n.length; i++) {
-      hash = n.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    const gradients = [
-      'from-blue-600 to-indigo-800 text-white',
-      'from-red-600 to-rose-900 text-white',
-      'from-emerald-600 to-teal-900 text-white',
-      'from-amber-500 to-yellow-700 text-white',
-      'from-purple-600 to-violet-900 text-white',
-      'from-sky-500 to-blue-700 text-white',
-      'from-slate-700 to-slate-900 text-white',
-    ];
-    return gradients[Math.abs(hash) % gradients.length];
-  };
-
-  if (fallbackCount >= 2 || !logo || !name) {
-    return (
-      <div 
-        className={`${className} rounded-full bg-gradient-to-br ${getTeamGradient(name)} flex items-center justify-center font-black text-[9px] shadow-sm border border-white/20 select-none shrink-0`}
-        title={name}
-      >
-        <span className="truncate px-0.5 tracking-tighter">{getInitials(name)}</span>
-      </div>
-    );
-  }
-
-  return (
-    <img 
-      src={logo} 
-      alt={name} 
-      className={`${className} object-contain rounded-full bg-white/5 p-0.5 shrink-0`} 
-      referrerPolicy="no-referrer"
-      onError={() => {
-        setFallbackCount(2); // Directly fallback to initials if the logo URL fails
-      }}
-    />
-  );
-}
 
 function OddsDisplay({ value }: { value: number }) {
   const prevValue = useRef(value);
@@ -2608,6 +2508,19 @@ export default function App() {
           onExportToDocs={isWorkspaceInitialized ? exportMatchToDocs : undefined}
         />
       ) : null;
+      case 'casino': return (
+        <CasinoSuiteView 
+          currentUser={currentUser} 
+          onUpdateCredit={(newCredit) => {
+            if (currentUser) setCurrentUser({ ...currentUser, credit: newCredit });
+          }}
+          onOpenAuth={() => {
+            setAuthMode('login');
+            setShowAuthModal(true);
+          }}
+          lang={lang}
+        />
+      );
       case 'workspace': return renderWorkspaceView();
       default: return null;
     }
@@ -2734,76 +2647,102 @@ export default function App() {
       />
 
       {/* Header */}
-      <header className="bg-white/70 backdrop-blur-xl shadow-lg shadow-blue-500/5 border-blue-500/30 backdrop-blur-lg/40 backdrop-blur-xl border-b border-blue-500/10 sticky top-0 z-40 shadow-sm shadow-blue-400/5">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-gradient-to-br from-blue-400 to-blue-500 rounded-xl flex items-center justify-center shadow-lg shadow-blue-400/20">
-              <span className="font-bold text-xl text-white">UFA</span>
-            </div>
-            <h1 className="text-2xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-slate-900 to-slate-600">
-              UFABET<span className="text-blue-500 font-medium">2027</span>
-            </h1>
-          </div>
-          
-          <div className="hidden md:flex items-center gap-6">
-            {/* Theme Toggle */}
-            <button
-              onClick={handleToggleTheme}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white/70 text-slate-700 hover:bg-white shadow-sm transition-all text-xs font-bold"
-              title={theme === 'dark' ? "สลับเป็นธีมสว่าง (ขาว+ฟ้า)" : "สลับเป็นธีมมืด (ดำ+ฟ้าขาว)"}
+      <header className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-b border-blue-500/15 dark:border-slate-800 sticky top-0 z-40 shadow-xs">
+        <div className="max-w-7xl mx-auto px-3 h-12 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <button 
+              onClick={() => setCurrentView('main')} 
+              className="flex items-center gap-2 group text-left"
             >
-              {theme === 'dark' ? (
-                <>
-                  <Sun size={15} className="text-amber-400" />
-                  <span className="text-sky-300">ธีมมืด</span>
-                </>
-              ) : (
-                <>
-                  <Moon size={15} className="text-blue-600" />
-                  <span className="text-slate-700">ธีมสว่าง</span>
-                </>
-              )}
+              <div className="w-7 h-7 bg-gradient-to-br from-blue-500 to-blue-700 rounded-lg flex items-center justify-center shadow-xs text-white font-black text-xs">
+                UFA
+              </div>
+              <h1 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">
+                UFABET<span className="text-blue-500 font-medium">2027</span>
+              </h1>
             </button>
 
-            {/* Quick Search Trigger */}
+            {/* Top Navigation Links - Sports First */}
+            <div className="hidden lg:flex items-center gap-1 ml-4 border-l border-slate-200 dark:border-slate-800 pl-4">
+              <button
+                onClick={() => { setCurrentView('main'); setActiveView('main'); setMatchFilter('live'); }}
+                className={`px-2.5 py-1 rounded-md text-xs font-black transition-all flex items-center gap-1.5 ${
+                  currentView === 'main' && activeView === 'main' && matchFilter === 'live'
+                    ? 'bg-red-600 text-white shadow-xs'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-ping" />
+                <span>⚽ {lang === 'th' ? 'บอลสด' : 'Live Football'}</span>
+              </button>
+
+              <button
+                onClick={() => { setCurrentView('main'); setActiveView('main'); setMatchFilter('today'); }}
+                className={`px-2.5 py-1 rounded-md text-xs font-black transition-all ${
+                  currentView === 'main' && activeView === 'main' && matchFilter === 'today'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span>🏆 {lang === 'th' ? 'โปรแกรมบอล' : 'Matches'}</span>
+              </button>
+
+              <button
+                onClick={() => setCurrentView('casino')}
+                className={`px-2.5 py-1 rounded-md text-xs font-black transition-all flex items-center gap-1 ${
+                  currentView === 'casino'
+                    ? 'bg-amber-400 text-slate-950 font-black shadow-xs ring-1 ring-amber-300'
+                    : 'text-amber-600 dark:text-amber-400 hover:bg-amber-400/10'
+                }`}
+              >
+                <span>🎰 {lang === 'th' ? 'คาสิโนทุกค่าย' : 'Casino Hub'}</span>
+              </button>
+
+              <button
+                onClick={() => setShowFishPrawnCrab(true)}
+                className="px-2.5 py-1 rounded-md text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1"
+              >
+                <Dices size={13} className="text-indigo-500" />
+                <span>{lang === 'th' ? 'เกมพื้นบ้าน' : 'Games'}</span>
+              </button>
+            </div>
+          </div>
+          
+          <div className="hidden md:flex items-center gap-3">
+            {/* Quick Search */}
             <button
               onClick={() => setIsQuickSearchOpen(true)}
-              className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-blue-500/50 shadow-sm transition-all text-xs font-bold"
-              title={lang === 'th' ? "ค้นหาด่วน (Ctrl + /)" : "Quick Search (Ctrl + /)"}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-blue-500/50 shadow-xs text-xs font-bold"
+              title="Ctrl + /"
             >
-              <Search size={14} className="text-blue-600 dark:text-sky-400" />
-              <span>{lang === 'th' ? 'ค้นหาด่วน' : 'Quick Search'}</span>
-              <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 border border-slate-200 dark:border-slate-600">
-                Ctrl+/
-              </kbd>
+              <Search size={13} className="text-blue-600 dark:text-sky-400" />
+              <span>{lang === 'th' ? 'ค้นหาด่วน' : 'Search'}</span>
             </button>
 
             {/* Language Toggle */}
-            <div className="flex items-center bg-slate-100 p-1 rounded-full border border-slate-200 shadow-inner">
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
               <button 
                 onClick={() => setLang('th')}
-                style={{ fontStyle: 'normal', fontWeight: 'bold', color: '#ffffff' }}
-                className={`px-3 py-1 text-[10px] font-bold rounded-full transition-all duration-300 ${lang === 'th' ? 'bg-red-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                className={`px-2 py-0.5 text-[10px] font-bold rounded-md transition-all ${lang === 'th' ? 'bg-red-600 text-white shadow-xs' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'}`}
               >
-                ภาษาไทย
+                TH
               </button>
               <button 
                 onClick={() => setLang('en')}
-                className={`px-3 py-1 text-[10px] font-bold rounded-full transition-all duration-300 ${lang === 'en' ? 'bg-red-600 shadow-sm text-white' : 'text-slate-400 hover:text-slate-600'}`}
+                className={`px-2 py-0.5 text-[10px] font-bold rounded-md transition-all ${lang === 'en' ? 'bg-red-600 text-white shadow-xs' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'}`}
               >
-                ENGLISH
+                EN
               </button>
             </div>
 
-            <div className="flex items-center gap-4 text-sm text-slate-400">
-              <button 
-                onClick={() => setShowFishPrawnCrab(true)}
-                className="flex items-center gap-2 px-3 py-1.5 bg-gradient-to-r from-blue-500 to-blue-500 text-white rounded-lg font-bold text-xs hover:from-blue-400 hover:to-rose-400 transition-all shadow-[0_0_15px_rgba(59,130,246,0.3)] animate-pulse border border-blue-400/30"
-              >
-                <Dices size={16} />
-                {lang === 'th' ? 'เกมพื้นบ้าน' : 'Games'}
-              </button>
-            </div>
+            {/* Theme Toggle */}
+            <button
+              onClick={handleToggleTheme}
+              className="p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100"
+              title={theme === 'dark' ? "สลับเป็นธีมสว่าง" : "สลับเป็นธีมมืด"}
+            >
+              {theme === 'dark' ? <Sun size={14} className="text-amber-400" /> : <Moon size={14} className="text-blue-600" />}
+            </button>
           </div>
           
           <div className="flex items-center gap-4">
@@ -2942,7 +2881,7 @@ export default function App() {
       </header>
 
       {currentView === 'admin' && currentUser ? (
-        <AdminPanel onBack={() => setCurrentView('main')} currentUser={currentUser} leagues={leagues} setSelectedTeam={setSelectedTeam} />
+        <AdminPanel onBack={() => setCurrentView('main')} currentUser={currentUser} leagues={leagues} setSelectedTeam={setSelectedTeam} lang={lang} />
       ) : (
         <main className="max-w-[1440px] mx-auto px-4 py-6 flex gap-6 pb-24 lg:pb-6 items-start">
           {/* Left Sidebar - Navigation */}
@@ -3172,30 +3111,14 @@ export default function App() {
                 <React.Fragment key={league.id}>
                   {dateHeaderEl}
                   <div className="bg-white/80 dark:bg-slate-900 border border-blue-500/20 dark:border-slate-800 rounded-lg overflow-hidden shadow-sm mb-4">
-                    {/* Blue League Header Bar */}
-                    <div className="bg-blue-600 dark:bg-blue-600 px-4 py-2.5 flex items-center justify-between border-b border-blue-700 dark:border-blue-500 shadow-sm text-white">
-                      <div className="flex items-center gap-3">
-                        <LeagueLogo src={league.logo} alt={league.name} fallback={league.country} />
-                        <span className="text-xs font-black text-white uppercase tracking-widest">{league.name}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleFollowLeague(league.name)}
-                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-bold transition-all shadow-xs ${
-                          followedLeagues.includes(league.name)
-                            ? 'bg-amber-400 text-slate-950 font-black ring-1 ring-amber-300'
-                            : 'bg-white/15 hover:bg-white/25 text-white border border-white/20'
-                        }`}
-                        title={followedLeagues.includes(league.name) ? (lang === 'th' ? 'ยกเลิกการติดตามการแจ้งเตือนลีกนี้' : 'Unfollow league') : (lang === 'th' ? 'ติดตามแจ้งเตือนเตะสด (Firebase Firestore)' : 'Follow league kickoff alerts')}
-                      >
-                        <Bell size={12} fill={followedLeagues.includes(league.name) ? 'currentColor' : 'none'} />
-                        <span>
-                          {followedLeagues.includes(league.name)
-                            ? (lang === 'th' ? '✓ ติดตามเตะสดแล้ว' : '✓ Following')
-                            : (lang === 'th' ? 'ติดตามเตะสด' : 'Follow League')}
-                        </span>
-                      </button>
-                    </div>
+                    {/* Tournament Header Bar with Custom Theme Graphics */}
+                    <TournamentHeader 
+                      leagueName={league.name} 
+                      leagueLogo={league.logo} 
+                      isFollowed={followedLeagues.includes(league.name)} 
+                      onToggleFollow={() => handleToggleFollowLeague(league.name)} 
+                      lang={lang} 
+                    />
                     <div className="divide-y divide-blue-500/10 dark:divide-slate-800/80 bg-white/50 dark:bg-slate-900/90">
                       {league.matches.map((match, index) => {
                         const isFirstOfGroup = index === 0 || 
@@ -3869,7 +3792,7 @@ function AuthModal({ mode, setMode, onClose, onSuccess }: { mode: 'login' | 'reg
   );
 }
 
-function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack: () => void, currentUser: User, leagues: League[], setSelectedTeam: (team: string | null) => void }) {
+function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam, lang = 'th' }: { onBack: () => void, currentUser: User, leagues: League[], setSelectedTeam: (team: string | null) => void, lang?: 'th' | 'en' }) {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [users, setUsers] = useState<any[]>([]);
   const [stats, setStats] = useState<any>({
@@ -4345,6 +4268,13 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                   {sidebarOpen && <span className="font-medium">ตั้งค่าระบบ</span>}
                 </button>
               )}
+              <button 
+                onClick={() => setActiveTab('marketing')}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all border-l-4 ${activeTab === 'marketing' ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold shadow-lg border-amber-400' : 'hover:bg-white/60 text-slate-400 border-transparent'}`}
+              >
+                <Sparkles size={20} className="text-amber-400 animate-pulse" />
+                {sidebarOpen && <span className="font-bold text-amber-300">ชุดการตลาด (Marketing)</span>}
+              </button>
             </>
           )}
         </nav>
@@ -5029,6 +4959,10 @@ function AdminPanel({ onBack, currentUser, leagues, setSelectedTeam }: { onBack:
                 </div>
               </form>
             </div>
+          )}
+
+          {activeTab === 'marketing' && (
+            <MarketingSuite currentUser={currentUser} lang={lang} />
           )}
 
           {activeTab === 'matches' && (

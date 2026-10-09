@@ -554,53 +554,40 @@ export function getFootballLogoUrl(teamName: string, directLogoUrl?: string): st
      normalizedEn = bestMatch;
   }
 
-  // 1. Exact match in luukhopman repository map (case-insensitive)
   const lowerNormalized = normalizedEn.toLowerCase();
-  for (const [key, url] of Object.entries(FOOTBALL_LOGOS_MAP)) {
-    if (key.toLowerCase() === lowerNormalized) {
-      return url;
-    }
-  }
-
   const lowerClean = cleanName.toLowerCase();
-  for (const [key, url] of Object.entries(FOOTBALL_LOGOS_MAP)) {
-    if (key.toLowerCase() === lowerClean) {
-      return url;
-    }
-  }
-  
-  // 1.5 Fuzzy Match against FOOTBALL_LOGOS_MAP
-  let bestMatchUrl: string | null = null;
-  let bestDistance = Infinity;
-  for (const [key, url] of Object.entries(FOOTBALL_LOGOS_MAP)) {
-    const keyLower = key.toLowerCase();
-    const distance1 = levenshteinEditDistance(keyLower, lowerNormalized);
-    const distance2 = levenshteinEditDistance(keyLower, lowerClean);
-    const minDistance = Math.min(distance1, distance2);
-    
-    // Accept if difference is small (e.g., 1-2 characters for short words, max 3 for longer)
-    const threshold = Math.max(2, Math.floor(Math.min(keyLower.length, lowerClean.length) * 0.3));
-    if (minDistance <= threshold && minDistance < bestDistance) {
-      bestDistance = minDistance;
-      bestMatchUrl = url;
-    }
-  }
-  
-  if (bestMatchUrl) return bestMatchUrl;
 
-  // 2. Check direct URL if valid (preferred after explicit mapped logos)
-  if (directLogoUrl && !directLogoUrl.includes('placeholder') && !directLogoUrl.includes('undefined') && directLogoUrl.startsWith('http')) {
-    return directLogoUrl;
-  }
-
-  // 3. Fallback to API Sports CDN if known (exact match only)
+  // 1. High-speed, high-resolution API-Sports CDN lookup first (Zero CORS issues, instant loading)
   for (const [key, id] of Object.entries(API_SPORTS_IDS)) {
     if (key.toLowerCase() === lowerNormalized || key.toLowerCase() === lowerClean) {
       return `https://media.api-sports.io/football/teams/${id}.png`;
     }
   }
-  
-  // 4. Fuzzy Match against API_SPORTS_IDS
+
+  // 2. Local national logos fallback
+  const nationalSlug = lowerNormalized.replace(/\s+/g, '-').replace('team', '').replace('national', '').trim();
+  if (nationalSlug) {
+    const knownNationals = ['thailand', 'england', 'argentina', 'brazil', 'france', 'germany', 'spain', 'italy', 'portugal', 'netherlands', 'japan', 'south-korea', 'usa'];
+    for (const nation of knownNationals) {
+      if (nationalSlug.includes(nation) || lowerClean.includes(nation)) {
+        return `/logos/national/${nation}-1200x630.png`;
+      }
+    }
+  }
+
+  // 3. GitHub repository map fallback
+  for (const [key, url] of Object.entries(FOOTBALL_LOGOS_MAP)) {
+    if (key.toLowerCase() === lowerNormalized || key.toLowerCase() === lowerClean) {
+      return url;
+    }
+  }
+
+  // 4. Direct URL if valid http
+  if (directLogoUrl && !directLogoUrl.includes('placeholder') && !directLogoUrl.includes('undefined') && directLogoUrl.startsWith('http')) {
+    return directLogoUrl;
+  }
+
+  // 5. Fuzzy Match against API_SPORTS_IDS
   let bestApiMatchId: number | null = null;
   let bestApiDistance = Infinity;
   for (const [key, id] of Object.entries(API_SPORTS_IDS)) {
@@ -620,7 +607,6 @@ export function getFootballLogoUrl(teamName: string, directLogoUrl?: string): st
      return `https://media.api-sports.io/football/teams/${bestApiMatchId}.png`;
   }
 
-  // If no match found locally, return null to allow component to fetch from backend
   return null;
 }
 
