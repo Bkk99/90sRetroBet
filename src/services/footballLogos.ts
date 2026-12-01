@@ -416,7 +416,57 @@ export const THAI_TO_EN_TEAM: Record<string, string> = {
   "พัลไมรัส": "Palmeiras",
   "ริเวอร์เพลท": "River Plate",
   "โบคา จูเนียร์ส": "Boca Juniors",
+
+  // Thai League 1 & Asian Clubs
+  "บุรีรัมย์ ยูไนเต็ด": "Buriram United",
+  "บุรีรัมย์": "Buriram United",
+  "กรุงเทพ ยูไนเต็ด": "Bangkok United",
+  "ทรู แบงค็อก ยูไนเต็ด": "Bangkok United",
+  "แบงค็อก ยูไนเต็ด": "Bangkok United",
+  "ประจวบ เอฟซี": "PT Prachuap",
+  "พีที ประจวบ": "PT Prachuap",
+  "ประจวบ": "PT Prachuap",
+  "การท่าเรือ เอฟซี": "Port FC",
+  "การท่าเรือ": "Port FC",
+  "ราชบุรี เอฟซี": "Ratchaburi FC",
+  "ราชบุรี": "Ratchaburi FC",
+  "บีจี ปทุม ยูไนเต็ด": "BG Pathum United",
+  "บีจี ปทุม": "BG Pathum United",
+  "เมืองทอง ยูไนเต็ด": "Muangthong United",
+  "เมืองทอง": "Muangthong United",
+  "เชียงราย ยูไนเต็ด": "Chiangrai United",
+  "สิงห์ เชียงราย": "Chiangrai United",
+  "อยุธยา เอฟซี": "Ayutthaya FC",
+  "อยุธยา": "Ayutthaya FC",
+  "ลำพูน วอริเออร์": "Lamphun Warriors",
+  "อุทัยธานี เอฟซี": "Uthai Thani",
+  "สุโขทัย เอฟซี": "Sukhothai",
+  "ชลบุรี เอฟซี": "Chonburi FC",
+  "ระยอง เอฟซี": "Rayong FC",
+  "นครราชสีมา มาสด้า": "Nakhon Ratchasima",
+  "คาชิว่า เรย์โซล": "Kashiwa Reysol",
+  "วิสเซล โกเบ": "Vissel Kobe",
+  "โยโกฮาม่า เอฟ มารินอส": "Yokohama F. Marinos",
+  "อุราวะ เรดส์": "Urawa Red Diamonds",
+  "โพฮัง สตีลเลอร์ส": "Pohang Steelers",
+  "โคเวนทรี่": "Coventry City",
 };
+
+export function matchesTeamKeyword(text: string, query: string): boolean {
+  if (!query || !query.trim()) return true;
+  if (!text) return false;
+  const q = query.toLowerCase().trim();
+  const t = text.toLowerCase();
+  if (t.includes(q)) return true;
+
+  for (const [thaiName, engName] of Object.entries(THAI_TO_EN_TEAM)) {
+    const thLower = thaiName.toLowerCase();
+    const enLower = engName.toLowerCase();
+    if (thLower.includes(q) && (t.includes(enLower) || t.includes(thLower))) return true;
+    if (enLower.includes(q) && (t.includes(thLower) || t.includes(enLower))) return true;
+  }
+  return false;
+}
 
 // API-Sports fallback IDs for additional coverage
 const API_SPORTS_IDS: Record<string, number> = {
@@ -526,68 +576,100 @@ const API_SPORTS_IDS: Record<string, number> = {
   "Flamengo": 127,
   "Palmeiras": 121,
   "River Plate": 435,
-  "Boca Juniors": 451
+  "Boca Juniors": 451,
+  // Thai League 1 (API-Sports CDN IDs)
+  "Buriram United": 3695,
+  "Bangkok United": 3694,
+  "Port FC": 3696,
+  "BG Pathum United": 3697,
+  "Muangthong United": 3698,
+  "Ratchaburi FC": 3699,
+  "PT Prachuap": 3702,
+  "Chiangrai United": 3700,
+  "Chonburi FC": 3701,
+  "Sukhothai": 3704,
+  "Lamphun Warriors": 15993,
+  "Uthai Thani": 15994,
+  "Nakhon Ratchasima": 3703,
+  // J-League 1
+  "Vissel Kobe": 289,
+  "Yokohama F. Marinos": 296,
+  "Urawa Red Diamonds": 287,
+  "Kashiwa Reysol": 281,
+  "Kawasaki Frontale": 294,
+  "Sanfrecce Hiroshima": 282,
+  "FC Tokyo": 292,
+  "Kashima Antlers": 290
 };
 
 /**
- * Returns a high-res logo URL from luukhopman/football-logos repository, or fallback CDN
+ * Returns a high-res logo URL from luukhopman/football-logos, Leo4815162342/football-logos, or API-Sports CDN
  */
 import { levenshteinEditDistance } from 'levenshtein-edit-distance';
 
-export function getFootballLogoUrl(teamName: string, directLogoUrl?: string): string | null {
-  if (!teamName) return directLogoUrl || null;
-
+export function resolveNormalizedTeamName(teamName: string): string {
   const cleanName = teamName.trim();
-  let normalizedEn = THAI_TO_EN_TEAM[cleanName] || cleanName;
+  if (THAI_TO_EN_TEAM[cleanName]) return THAI_TO_EN_TEAM[cleanName];
 
-  if (!THAI_TO_EN_TEAM[cleanName]) {
-     let bestMatch = cleanName;
-     let bestDistance = Infinity;
-     for (const [thaiName, engName] of Object.entries(THAI_TO_EN_TEAM)) {
-        const distance = levenshteinEditDistance(cleanName, thaiName);
-        const threshold = Math.max(1, Math.floor(thaiName.length * 0.3));
-        if (distance <= threshold && distance < bestDistance) {
-            bestDistance = distance;
-            bestMatch = engName;
-        }
-     }
-     normalizedEn = bestMatch;
+  let bestMatch = cleanName;
+  let bestDistance = Infinity;
+  for (const [thaiName, engName] of Object.entries(THAI_TO_EN_TEAM)) {
+    const distance = levenshteinEditDistance(cleanName, thaiName);
+    const threshold = Math.max(1, Math.floor(thaiName.length * 0.3));
+    if (distance <= threshold && distance < bestDistance) {
+      bestDistance = distance;
+      bestMatch = engName;
+    }
+  }
+  return bestMatch;
+}
+
+export function getLogoCandidateUrls(teamName: string, directLogoUrl?: string): string[] {
+  if (!teamName) return directLogoUrl ? [directLogoUrl] : [];
+
+  const urls: string[] = [];
+  const push = (u?: string | null) => {
+    if (u && typeof u === 'string' && !u.includes('undefined') && !u.includes('placeholder') && !urls.includes(u)) {
+      urls.push(u);
+    }
+  };
+
+  if (directLogoUrl && directLogoUrl.startsWith('http')) {
+    push(directLogoUrl);
   }
 
+  const cleanName = teamName.trim();
+  const normalizedEn = resolveNormalizedTeamName(cleanName);
   const lowerNormalized = normalizedEn.toLowerCase();
   const lowerClean = cleanName.toLowerCase();
 
-  // 1. High-speed, high-resolution API-Sports CDN lookup first (Zero CORS issues, instant loading)
+  // 1. API-Sports CDN lookup
   for (const [key, id] of Object.entries(API_SPORTS_IDS)) {
     if (key.toLowerCase() === lowerNormalized || key.toLowerCase() === lowerClean) {
-      return `https://media.api-sports.io/football/teams/${id}.png`;
+      push(`https://media.api-sports.io/football/teams/${id}.png`);
     }
   }
 
-  // 2. Local national logos fallback
+  // 2. luukhopman/football-logos GitHub repository map
+  for (const [key, url] of Object.entries(FOOTBALL_LOGOS_MAP)) {
+    if (key.toLowerCase() === lowerNormalized || key.toLowerCase() === lowerClean) {
+      push(url);
+    }
+  }
+
+  // 3. National teams (Leo4815162342/football-logos local + GitHub raw fallback)
   const nationalSlug = lowerNormalized.replace(/\s+/g, '-').replace('team', '').replace('national', '').trim();
   if (nationalSlug) {
     const knownNationals = ['thailand', 'england', 'argentina', 'brazil', 'france', 'germany', 'spain', 'italy', 'portugal', 'netherlands', 'japan', 'south-korea', 'usa'];
     for (const nation of knownNationals) {
       if (nationalSlug.includes(nation) || lowerClean.includes(nation)) {
-        return `/logos/national/${nation}-1200x630.png`;
+        push(`/logos/national/${nation}-1200x630.png`);
+        push(`https://raw.githubusercontent.com/Leo4815162342/football-logos/master/logos/${nation}/${nation}-1200x630.png`);
       }
     }
   }
 
-  // 3. GitHub repository map fallback
-  for (const [key, url] of Object.entries(FOOTBALL_LOGOS_MAP)) {
-    if (key.toLowerCase() === lowerNormalized || key.toLowerCase() === lowerClean) {
-      return url;
-    }
-  }
-
-  // 4. Direct URL if valid http
-  if (directLogoUrl && !directLogoUrl.includes('placeholder') && !directLogoUrl.includes('undefined') && directLogoUrl.startsWith('http')) {
-    return directLogoUrl;
-  }
-
-  // 5. Fuzzy Match against API_SPORTS_IDS
+  // 4. Fuzzy Match against API_SPORTS_IDS
   let bestApiMatchId: number | null = null;
   let bestApiDistance = Infinity;
   for (const [key, id] of Object.entries(API_SPORTS_IDS)) {
@@ -595,18 +677,22 @@ export function getFootballLogoUrl(teamName: string, directLogoUrl?: string): st
     const distance1 = levenshteinEditDistance(keyLower, lowerNormalized);
     const distance2 = levenshteinEditDistance(keyLower, lowerClean);
     const minDistance = Math.min(distance1, distance2);
-    
+
     const threshold = Math.max(2, Math.floor(Math.min(keyLower.length, lowerClean.length) * 0.3));
     if (minDistance <= threshold && minDistance < bestApiDistance) {
       bestApiDistance = minDistance;
       bestApiMatchId = id;
     }
   }
-  
+
   if (bestApiMatchId) {
-     return `https://media.api-sports.io/football/teams/${bestApiMatchId}.png`;
+    push(`https://media.api-sports.io/football/teams/${bestApiMatchId}.png`);
   }
 
-  return null;
+  return urls;
 }
 
+export function getFootballLogoUrl(teamName: string, directLogoUrl?: string): string | null {
+  const candidates = getLogoCandidateUrls(teamName, directLogoUrl);
+  return candidates[0] || null;
+}

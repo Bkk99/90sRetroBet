@@ -4,20 +4,18 @@ import { getFallbackStandingsByLeagueId, PREMIER_LEAGUE_STANDINGS } from '../dat
 export { getFallbackStandingsByLeagueId, PREMIER_LEAGUE_STANDINGS };
 
 const getApiKey = () => {
-  // Node.js environment
   if (typeof process !== 'undefined' && process.env) {
-    return process.env.VITE_RAPID_API_KEY || process.env.RAPID_API_KEY || 'ca97c4101cmsh750d096b4c5c3fbp116c68jsn75ce86b835b7';
+    return process.env.VITE_RAPID_API_KEY || process.env.RAPID_API_KEY || '';
   }
-  // Vite / Browser environment
   try {
     const env = (import.meta as any).env;
     if (env) {
-      return env.VITE_RAPID_API_KEY || 'ca97c4101cmsh750d096b4c5c3fbp116c68jsn75ce86b835b7';
+      return env.VITE_RAPID_API_KEY || '';
     }
-  } catch (e) {
-    // import.meta.env might not be available
+  } catch {
+    // import.meta.env unavailable
   }
-  return 'ca97c4101cmsh750d096b4c5c3fbp116c68jsn75ce86b835b7';
+  return '';
 };
 
 const RAPID_API_KEY = getApiKey();
@@ -77,6 +75,18 @@ const TEAM_NAME_MAPPING: Record<string, string> = {
   "โมนาโก": "Monaco",
   "มาร์กเซย": "Marseille",
   "ลีลล์": "Lille",
+  "บุรีรัมย์ ยูไนเต็ด": "Buriram United",
+  "บุรีรัมย์": "Buriram United",
+  "กรุงเทพ ยูไนเต็ด": "Bangkok United",
+  "ทรู แบงค็อก ยูไนเต็ด": "Bangkok United",
+  "ประจวบ เอฟซี": "PT Prachuap",
+  "พีที ประจวบ": "PT Prachuap",
+  "การท่าเรือ เอฟซี": "Port FC",
+  "ราชบุรี เอฟซี": "Ratchaburi FC",
+  "บีจี ปทุม ยูไนเต็ด": "BG Pathum United",
+  "เมืองทอง ยูไนเต็ด": "Muangthong United",
+  "เชียงราย ยูไนเต็ด": "Chiangrai United",
+  "อยุธยา เอฟซี": "Ayutthaya FC",
 };
 
 export async function searchTeam(query: string) {
@@ -236,3 +246,35 @@ export async function getSoccerMatchDetail(league: string, matchId: string) {
     return null;
   }
 }
+
+export async function getSoccerAnalysis(query: string = '') {
+  try {
+    const url = query ? `/api/soccer/analysis?q=${encodeURIComponent(query)}` : '/api/soccer/analysis';
+    const res = await fetch(url);
+    if (!res.ok) return { articles: [] };
+    return await res.json();
+  } catch {
+    return { articles: [] };
+  }
+}
+
+export async function getSoccerAnalysisDetail(articlePath: string) {
+  try {
+    const res = await fetch(`/api/soccer/analysis/detail?path=${encodeURIComponent(articlePath)}`);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function getThaiLeagueOverview() {
+  try {
+    const res = await fetch('/api/thai-league/overview');
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+

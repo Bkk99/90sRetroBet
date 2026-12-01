@@ -1,0 +1,7 @@
+node_modules
+dist
+.git
+.env
+*.db.corrupt.*
+.DS_Store
+npm-debug.log*

@@ -29,6 +29,7 @@
     "react-dom": "^19.0.0",
     "recharts": "^3.8.1",
     "sonner": "^2.0.7",
+    "sports-odds-api": "^2.1.0",
     "vite": "^6.2.0",
     "ws": "^8.19.0"
   },

@@ -128,7 +128,7 @@ export const TournamentHeader: React.FC<TournamentHeaderProps> = ({
 
       <div className="flex items-center gap-3 relative z-10">
         {leagueLogo ? (
-          <img src={leagueLogo} alt={leagueName} className="w-6 h-6 object-contain filter drop-shadow-md" />
+          <img src={leagueLogo} alt={leagueName} referrerPolicy="no-referrer" className="w-6 h-6 object-contain filter drop-shadow-md" />
         ) : (
           <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center text-xs">
             🏆
@@ -136,7 +136,7 @@ export const TournamentHeader: React.FC<TournamentHeaderProps> = ({
         )}
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-black uppercase tracking-wider text-white">
+            <span className="league-name text-xs font-black uppercase tracking-wider text-white">
               {leagueName}
             </span>
             <span className={`text-[9px] font-black px-1.5 py-0.2 rounded ${theme.badgeBg} uppercase`}>

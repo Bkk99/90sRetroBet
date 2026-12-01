@@ -11,6 +11,7 @@ interface CasinoSuiteViewProps {
   onUpdateCredit?: (newCredit: number) => void;
   onOpenAuth?: () => void;
   lang?: 'th' | 'en';
+  initialProviderId?: string | 'all';
 }
 
 export interface CasinoProvider {
@@ -21,7 +22,7 @@ export interface CasinoProvider {
   color: string;
   bgGradient: string;
   accentColor: string;
-  category: 'slots' | 'live' | 'cards' | 'game_shows';
+  category: 'slots' | 'live' | 'crash' | 'tv_games' | 'bingo' | 'virtual_sports' | 'scratch_cards';
   description: string;
   popularCount: number;
 }
@@ -31,8 +32,11 @@ export interface CasinoGame {
   title: string;
   providerId: string;
   providerName: string;
-  category: 'slots' | 'live' | 'cards' | 'game_shows';
-  image: string;
+  category: 'slots' | 'live' | 'crash' | 'tv_games' | 'bingo' | 'virtual_sports' | 'scratch_cards';
+  typeId: number;
+  gradient: string;
+  accentHex: string;
+  iconSymbol: string;
   rtp: number;
   players: number;
   minBet: number;
@@ -137,54 +141,129 @@ export const CASINO_PROVIDERS: CasinoProvider[] = [
     category: 'live',
     description: 'คาสิโนสดระดับสากล ระบบรวดเร็ว มั่นคง จ่ายชัวร์ 100%',
     popularCount: 45
+  },
+  {
+    id: 'spribe',
+    name: 'Spribe / SmartSoft',
+    logo: '✈️',
+    badge: 'CRASH #149',
+    color: '#ef4444',
+    bgGradient: 'from-rose-950 via-red-950 to-slate-950',
+    accentColor: 'text-rose-400',
+    category: 'crash',
+    description: 'เกม Crash ยอดฮิต Aviator & JetX ทำกำไรคูณไว ถอนออกได้ทุกวินาที',
+    popularCount: 168
+  },
+  {
+    id: 'tvbet_bingo',
+    name: 'TVBet & Virtuals',
+    logo: '📺',
+    badge: 'TV / BINGO / VIRTUAL',
+    color: '#06b6d4',
+    bgGradient: 'from-cyan-950 via-slate-900 to-slate-950',
+    accentColor: 'text-cyan-400',
+    category: 'tv_games',
+    description: 'ครบทุกเกมสด TV Games (51), Bingo (47), กีฬาจำลอง (41) และบัตรขูด (66)',
+    popularCount: 74
   }
 ];
 
 export const CASINO_GAMES: CasinoGame[] = [
-  // PG Soft
-  { id: 'pg-1', title: 'Mahjong Ways 2', providerId: 'pg_soft', providerName: 'PG SOFT', category: 'slots', image: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=500&q=80', rtp: 96.84, players: 4320, minBet: 1, isHot: true, jackpot: 1540000 },
-  { id: 'pg-2', title: 'Treasures of Aztec', providerId: 'pg_soft', providerName: 'PG SOFT', category: 'slots', image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500&q=80', rtp: 96.75, players: 3890, minBet: 1, isHot: true, jackpot: 2890000 },
-  { id: 'pg-3', title: 'Fortune Ox', providerId: 'pg_soft', providerName: 'PG SOFT', category: 'slots', image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=500&q=80', rtp: 96.75, players: 2950, minBet: 1, isHot: true },
-  { id: 'pg-4', title: 'Lucky Neko', providerId: 'pg_soft', providerName: 'PG SOFT', category: 'slots', image: 'https://images.unsplash.com/photo-1563089145-599997674d42?w=500&q=80', rtp: 96.73, players: 3120, minBet: 1, isNew: true },
-  { id: 'pg-5', title: 'Ways of the Qilin', providerId: 'pg_soft', providerName: 'PG SOFT', category: 'slots', image: 'https://images.unsplash.com/photo-1579783902614-a3fb3927b675?w=500&q=80', rtp: 96.69, players: 1850, minBet: 1 },
+  // Crash Games (ID: 149) - Aviator & JetX
+  { id: 'crash-1', title: 'Aviator Live', providerId: 'spribe', providerName: 'Spribe Crash', category: 'crash', typeId: 149, gradient: 'from-red-800 via-rose-950 to-slate-950', accentHex: '#f43f5e', iconSymbol: '✈️', rtp: 97.00, players: 9420, minBet: 10, isHot: true, jackpot: 5000000 },
+  { id: 'crash-2', title: 'JetX Rocket', providerId: 'spribe', providerName: 'SmartSoft Crash', category: 'crash', typeId: 149, gradient: 'from-blue-800 via-indigo-950 to-slate-950', accentHex: '#38bdf8', iconSymbol: '🚀', rtp: 97.00, players: 6810, minBet: 10, isHot: true, isNew: true },
+  { id: 'crash-3', title: 'Spaceman Multiplier', providerId: 'pragmatic_play', providerName: 'Pragmatic Play', category: 'crash', typeId: 149, gradient: 'from-purple-800 via-fuchsia-950 to-slate-950', accentHex: '#e879f9', iconSymbol: '🛸', rtp: 96.50, players: 4320, minBet: 10, isHot: true },
 
-  // Evolution
-  { id: 'evo-1', title: 'Speed Baccarat A', providerId: 'evolution', providerName: 'Evolution Gaming', category: 'live', image: 'https://images.unsplash.com/photo-1511193311914-0346f16efe90?w=500&q=80', rtp: 98.94, players: 5890, minBet: 20, isHot: true },
-  { id: 'evo-2', title: 'Lightning Roulette', providerId: 'evolution', providerName: 'Evolution Gaming', category: 'live', image: 'https://images.unsplash.com/photo-1606167668584-78701c57f13d?w=500&q=80', rtp: 97.30, players: 6420, minBet: 10, isHot: true, jackpot: 5000000 },
-  { id: 'evo-3', title: 'Crazy Time Live', providerId: 'evolution', providerName: 'Evolution Gaming', category: 'game_shows', image: 'https://images.unsplash.com/photo-1518173946687-a4c8a383392e?w=500&q=80', rtp: 96.08, players: 8900, minBet: 10, isHot: true },
-  { id: 'evo-4', title: 'VIP Baccarat S1', providerId: 'evolution', providerName: 'Evolution Gaming', category: 'live', image: 'https://images.unsplash.com/photo-1541278107931-e006523892df?w=500&q=80', rtp: 98.95, players: 1240, minBet: 100 },
+  // Slots (ID: 1)
+  { id: 'pg-1', title: 'Mahjong Ways 2', providerId: 'pg_soft', providerName: 'PG SOFT', category: 'slots', typeId: 1, gradient: 'from-emerald-800 via-teal-950 to-slate-950', accentHex: '#10b981', iconSymbol: '🀄', rtp: 96.84, players: 4320, minBet: 1, isHot: true, jackpot: 1540000 },
+  { id: 'pg-2', title: 'Treasures of Aztec', providerId: 'pg_soft', providerName: 'PG SOFT', category: 'slots', typeId: 1, gradient: 'from-amber-800 via-yellow-950 to-slate-950', accentHex: '#f59e0b', iconSymbol: '🗿', rtp: 96.75, players: 3890, minBet: 1, isHot: true, jackpot: 2890000 },
+  { id: 'pg-3', title: 'Lucky Neko', providerId: 'pg_soft', providerName: 'PG SOFT', category: 'slots', typeId: 1, gradient: 'from-rose-800 via-pink-950 to-slate-950', accentHex: '#fb7185', iconSymbol: '🐱', rtp: 96.73, players: 3120, minBet: 1, isNew: true },
+  { id: 'pp-1', title: 'Gates of Olympus 1000', providerId: 'pragmatic_play', providerName: 'Pragmatic Play', category: 'slots', typeId: 1, gradient: 'from-violet-800 via-indigo-950 to-slate-950', accentHex: '#a78bfa', iconSymbol: '⚡', rtp: 96.50, players: 7800, minBet: 1, isHot: true, jackpot: 3500000 },
+  { id: 'pp-2', title: 'Sweet Bonanza 1000', providerId: 'pragmatic_play', providerName: 'Pragmatic Play', category: 'slots', typeId: 1, gradient: 'from-pink-700 via-rose-950 to-slate-950', accentHex: '#f472b6', iconSymbol: '🍭', rtp: 96.51, players: 5120, minBet: 1, isHot: true },
+  { id: 'joker-1', title: 'Roma Slot (โรม่า)', providerId: 'joker_slot', providerName: 'Joker Gaming', category: 'slots', typeId: 1, gradient: 'from-orange-800 via-amber-950 to-slate-950', accentHex: '#fb923c', iconSymbol: '🛡️', rtp: 96.80, players: 6200, minBet: 1, isHot: true, jackpot: 4200000 },
 
-  // Pragmatic Play
-  { id: 'pp-1', title: 'Gates of Olympus 1000', providerId: 'pragmatic_play', providerName: 'Pragmatic Play', category: 'slots', image: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&q=80', rtp: 96.50, players: 7800, minBet: 1, isHot: true, jackpot: 3500000 },
-  { id: 'pp-2', title: 'Sweet Bonanza Xmas', providerId: 'pragmatic_play', providerName: 'Pragmatic Play', category: 'slots', image: 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?w=500&q=80', rtp: 96.51, players: 5120, minBet: 1, isHot: true },
-  { id: 'pp-3', title: 'Starlight Princess 1000', providerId: 'pragmatic_play', providerName: 'Pragmatic Play', category: 'slots', image: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=500&q=80', rtp: 96.50, players: 4100, minBet: 1, isNew: true },
+  // Live Casino (ID: 37)
+  { id: 'evo-1', title: 'Speed Baccarat A', providerId: 'evolution', providerName: 'Evolution Gaming', category: 'live', typeId: 37, gradient: 'from-blue-900 via-slate-900 to-slate-950', accentHex: '#60a5fa', iconSymbol: '🃏', rtp: 98.94, players: 5890, minBet: 20, isHot: true },
+  { id: 'evo-2', title: 'Lightning Roulette', providerId: 'evolution', providerName: 'Evolution Gaming', category: 'live', typeId: 37, gradient: 'from-amber-900 via-stone-900 to-slate-950', accentHex: '#fbbf24', iconSymbol: '🎡', rtp: 97.30, players: 6420, minBet: 10, isHot: true, jackpot: 5000000 },
+  { id: 'sexy-1', title: 'AE Sexy Baccarat Table 1', providerId: 'sexy_baccarat', providerName: 'AE Sexy Baccarat', category: 'live', typeId: 37, gradient: 'from-rose-900 via-pink-950 to-slate-950', accentHex: '#f43f5e', iconSymbol: '♠️', rtp: 98.94, players: 3200, minBet: 20, isHot: true },
+  { id: 'sa-1', title: 'SA Live Baccarat C01', providerId: 'sa_gaming', providerName: 'SA Gaming', category: 'live', typeId: 37, gradient: 'from-emerald-900 via-slate-900 to-slate-950', accentHex: '#34d399', iconSymbol: '👑', rtp: 98.94, players: 2900, minBet: 20, isHot: true },
 
-  // Sexy Baccarat
-  { id: 'sexy-1', title: 'AE Sexy Baccarat Table 1', providerId: 'sexy_baccarat', providerName: 'AE Sexy Baccarat', category: 'live', image: 'https://images.unsplash.com/photo-1511193311914-0346f16efe90?w=500&q=80', rtp: 98.94, players: 3200, minBet: 20, isHot: true },
-  { id: 'sexy-2', title: 'Sexy Dragon Tiger Live', providerId: 'sexy_baccarat', providerName: 'AE Sexy Baccarat', category: 'cards', image: 'https://images.unsplash.com/photo-1541278107931-e006523892df?w=500&q=80', rtp: 96.27, players: 2150, minBet: 20 },
+  // TV Games (ID: 51)
+  { id: 'tv-1', title: 'Crazy Time Live TV', providerId: 'evolution', providerName: 'Evolution TV', category: 'tv_games', typeId: 51, gradient: 'from-fuchsia-800 via-purple-950 to-slate-950', accentHex: '#e879f9', iconSymbol: '📺', rtp: 96.08, players: 8900, minBet: 10, isHot: true },
+  { id: 'tv-2', title: 'TVBet Lucky 7 Live', providerId: 'tvbet_bingo', providerName: 'TVBet Live', category: 'tv_games', typeId: 51, gradient: 'from-cyan-800 via-blue-950 to-slate-950', accentHex: '#22d3ee', iconSymbol: '🎞️', rtp: 97.10, players: 2140, minBet: 20 },
 
-  // SA Gaming
-  { id: 'sa-1', title: 'SA Live Baccarat C01', providerId: 'sa_gaming', providerName: 'SA Gaming', category: 'live', image: 'https://images.unsplash.com/photo-1511193311914-0346f16efe90?w=500&q=80', rtp: 98.94, players: 2900, minBet: 20, isHot: true },
-  { id: 'sa-2', title: 'SA Sic Bo (ไฮโลสด)', providerId: 'sa_gaming', providerName: 'SA Gaming', category: 'cards', image: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?w=500&q=80', rtp: 97.22, players: 1800, minBet: 10 },
+  // Bingo (ID: 47)
+  { id: 'bg-1', title: 'Mega Ball Bingo 100x', providerId: 'tvbet_bingo', providerName: 'TVBet & Bingo', category: 'bingo', typeId: 47, gradient: 'from-sky-800 via-indigo-950 to-slate-950', accentHex: '#38bdf8', iconSymbol: '🎱', rtp: 95.40, players: 2760, minBet: 10, isHot: true },
+  { id: 'bg-2', title: 'Bingo Boom Turbo', providerId: 'tvbet_bingo', providerName: 'TVBet & Bingo', category: 'bingo', typeId: 47, gradient: 'from-teal-800 via-emerald-950 to-slate-950', accentHex: '#2dd4bf', iconSymbol: '🔢', rtp: 95.80, players: 1620, minBet: 10, isNew: true },
 
-  // Joker
-  { id: 'joker-1', title: 'Roma Slot (โรม่า)', providerId: 'joker_slot', providerName: 'Joker Gaming', category: 'slots', image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=500&q=80', rtp: 96.80, players: 6200, minBet: 1, isHot: true, jackpot: 4200000 },
-  { id: 'joker-2', title: 'Supreme Caishen', providerId: 'joker_slot', providerName: 'Joker Gaming', category: 'slots', image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=500&q=80', rtp: 96.50, players: 2100, minBet: 1 }
+  // Virtual Sports (ID: 41)
+  { id: 'vs-1', title: 'Virtual Premier Football', providerId: 'tvbet_bingo', providerName: 'Virtual Arena', category: 'virtual_sports', typeId: 41, gradient: 'from-green-800 via-emerald-950 to-slate-950', accentHex: '#4ade80', iconSymbol: '⚽', rtp: 96.20, players: 3410, minBet: 20, isHot: true },
+  { id: 'vs-2', title: 'Virtual Horse & Greyhound', providerId: 'tvbet_bingo', providerName: 'Virtual Arena', category: 'virtual_sports', typeId: 41, gradient: 'from-amber-800 via-stone-950 to-slate-950', accentHex: '#fbbf24', iconSymbol: '🐎', rtp: 95.90, players: 1980, minBet: 20 },
+
+  // Scratch Cards (ID: 66)
+  { id: 'sc-1', title: 'Golden Lucky Scratch 1M', providerId: 'tvbet_bingo', providerName: 'Instant Scratch', category: 'scratch_cards', typeId: 66, gradient: 'from-yellow-700 via-amber-950 to-slate-950', accentHex: '#facc15', iconSymbol: '🎟️', rtp: 95.50, players: 1450, minBet: 10, jackpot: 1000000 },
+  { id: 'sc-2', title: 'Diamond 777 Card', providerId: 'tvbet_bingo', providerName: 'Instant Scratch', category: 'scratch_cards', typeId: 66, gradient: 'from-indigo-800 via-slate-900 to-slate-950', accentHex: '#818cf8', iconSymbol: '💎', rtp: 95.75, players: 1180, minBet: 10, isNew: true }
 ];
 
 export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
   currentUser,
   onUpdateCredit,
   onOpenAuth,
-  lang = 'th'
+  lang = 'th',
+  initialProviderId = 'all'
 }) => {
-  const [selectedProviderId, setSelectedProviderId] = useState<string | 'all'>('all');
+  const [selectedProviderId, setSelectedProviderId] = useState<string | 'all'>(initialProviderId);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  React.useEffect(() => {
+    if (initialProviderId) {
+      setSelectedProviderId(initialProviderId);
+      setSelectedCategory('all');
+    }
+  }, [initialProviderId]);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeDemoGame, setActiveDemoGame] = useState<CasinoGame | null>(null);
   const [activePlayGame, setActivePlayGame] = useState<CasinoGame | null>(null);
   const [betAmount, setBetAmount] = useState<number>(100);
   const [spinLoading, setSpinLoading] = useState(false);
+  const [crashMultiplier, setCrashMultiplier] = useState<number>(1.0);
+  const [crashRunning, setCrashRunning] = useState<boolean>(false);
+  const [crashBusted, setCrashBusted] = useState<boolean>(false);
+  const crashTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (crashTimerRef.current) clearInterval(crashTimerRef.current);
+    };
+  }, []);
+
+  const startCrashDemoFlight = () => {
+    if (crashTimerRef.current) clearInterval(crashTimerRef.current);
+    setCrashBusted(false);
+    setCrashRunning(true);
+    setCrashMultiplier(1.0);
+    const bustTarget = Number((1.35 + Math.random() * 4.5).toFixed(2));
+    let current = 1.0;
+    crashTimerRef.current = setInterval(() => {
+      current = Number((current + 0.08 + current * 0.03).toFixed(2));
+      if (current >= bustTarget) {
+        if (crashTimerRef.current) clearInterval(crashTimerRef.current);
+        setCrashMultiplier(bustTarget);
+        setCrashRunning(false);
+        setCrashBusted(true);
+        toast.error(lang === 'th' ? `💥 เครื่องบินตกที่ ${bustTarget.toFixed(2)}x` : `💥 Crashed at ${bustTarget.toFixed(2)}x`);
+      } else {
+        setCrashMultiplier(current);
+      }
+    }, 140);
+  };
+
+  const cashOutCrashDemo = () => {
+    if (!crashRunning) return;
+    if (crashTimerRef.current) clearInterval(crashTimerRef.current);
+    setCrashRunning(false);
+    const win = Math.round(betAmount * crashMultiplier);
+    toast.success(lang === 'th' ? `✈️ ถอนตัวทันที่ ${crashMultiplier.toFixed(2)}x! รับ ${win.toLocaleString()} ฿` : `✈️ Cashed out at ${crashMultiplier.toFixed(2)}x! Won ${win.toLocaleString()} ฿`);
+  };
 
   const activeProvider = CASINO_PROVIDERS.find(p => p.id === selectedProviderId);
 
@@ -302,33 +381,40 @@ export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
         </div>
       </div>
 
-      {/* Filter & Category Bar */}
+      {/* Filter & All 7 Official Game Categories Bar */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white/80 dark:bg-slate-900 backdrop-blur-md p-3 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
         <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0 scrollbar-hide">
           {[
-            { id: 'all', label: lang === 'th' ? 'ทั้งหมด' : 'All Games', icon: <Flame size={14} /> },
-            { id: 'slots', label: lang === 'th' ? 'สล็อต' : 'Slots', icon: <span>🎰</span> },
-            { id: 'live', label: lang === 'th' ? 'คาสิโนสด' : 'Live Dealers', icon: <span>🃏</span> },
-            { id: 'cards', label: lang === 'th' ? 'เกมไพ่/ไฮโล' : 'Table Games', icon: <span>🎲</span> },
-            { id: 'game_shows', label: lang === 'th' ? 'เกมโชว์' : 'Game Shows', icon: <span>🎪</span> },
+            { id: 'all', label: lang === 'th' ? 'ทั้งหมด' : 'All Games', typeBadge: '' },
+            { id: 'crash', label: lang === 'th' ? 'Crash (Aviator/JetX)' : 'Crash', typeBadge: '#149' },
+            { id: 'slots', label: lang === 'th' ? 'สล็อต' : 'Slots', typeBadge: '#1' },
+            { id: 'live', label: lang === 'th' ? 'คาสิโนสด' : 'Live Casino', typeBadge: '#37' },
+            { id: 'tv_games', label: lang === 'th' ? 'TV Games' : 'TV Games', typeBadge: '#51' },
+            { id: 'bingo', label: lang === 'th' ? 'Bingo' : 'Bingo', typeBadge: '#47' },
+            { id: 'virtual_sports', label: lang === 'th' ? 'กีฬาจำลอง' : 'Virtual Sports', typeBadge: '#41' },
+            { id: 'scratch_cards', label: lang === 'th' ? 'บัตรขูด' : 'Scratch Cards', typeBadge: '#66' },
           ].map(cat => (
             <button
               key={cat.id}
               onClick={() => setSelectedCategory(cat.id)}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 selectedCategory === cat.id
                   ? 'bg-blue-600 text-white shadow-sm'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
             >
-              {cat.icon}
               <span>{cat.label}</span>
+              {cat.typeBadge && (
+                <span className={`font-mono text-[10px] ${selectedCategory === cat.id ? 'text-blue-100' : 'text-slate-400'}`}>
+                  {cat.typeBadge}
+                </span>
+              )}
             </button>
           ))}
         </div>
 
         {/* Search */}
-        <div className="relative w-full sm:w-64">
+        <div className="relative w-full sm:w-64 shrink-0">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -340,7 +426,7 @@ export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
         </div>
       </div>
 
-      {/* Games Grid */}
+      {/* Games Grid with Custom Illustrated Vector Thumbnails */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
         {filteredGames.map(game => (
           <motion.div
@@ -348,34 +434,31 @@ export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
             whileHover={{ y: -4 }}
             className="bg-white dark:bg-slate-900 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm hover:border-blue-500 dark:hover:border-blue-400 transition-all flex flex-col group relative"
           >
-            <div className="relative aspect-4/3 overflow-hidden bg-slate-950">
-              <img
-                src={game.image}
-                alt={game.title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 opacity-90 group-hover:opacity-100"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
+            <div className={`relative aspect-4/3 overflow-hidden bg-gradient-to-br ${game.gradient} p-3 flex flex-col justify-between`}>
+              <svg className="absolute inset-0 w-full h-full opacity-25 pointer-events-none" viewBox="0 0 200 150" preserveAspectRatio="none">
+                <circle cx="165" cy="30" r="46" fill="none" stroke={game.accentHex} strokeWidth="2" />
+                <path d="M0 120 Q 95 75 200 115" fill="none" stroke="white" strokeWidth="1.5" strokeDasharray="4 4" />
+              </svg>
 
-              {/* Badges */}
-              <div className="absolute top-2 left-2 flex flex-col gap-1">
-                {game.isHot && (
-                  <span className="px-1.5 py-0.5 bg-red-600 text-white font-black text-[9px] rounded uppercase shadow-xs flex items-center gap-0.5">
-                    <Flame size={10} /> HOT
-                  </span>
-                )}
-                {game.isNew && (
-                  <span className="px-1.5 py-0.5 bg-emerald-500 text-white font-black text-[9px] rounded uppercase shadow-xs">
-                    NEW
-                  </span>
-                )}
+              <div className="relative z-10 flex items-center justify-between">
+                <span className="text-[10px] font-mono font-bold text-white/90">
+                  {game.isHot ? 'HOT' : game.isNew ? 'NEW' : `ID:${game.typeId}`}
+                </span>
+                <span className="text-[10px] font-mono tabular-nums font-bold text-amber-300">
+                  RTP {game.rtp}%
+                </span>
               </div>
 
-              <div className="absolute top-2 right-2 bg-black/60 backdrop-blur-md text-amber-300 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold">
-                RTP {game.rtp}%
+              <div className="relative z-10 flex items-center justify-center text-4xl drop-shadow-md group-hover:scale-110 transition-transform">
+                {game.iconSymbol}
+              </div>
+
+              <div className="relative z-10 text-center text-[11px] font-black text-white/90 truncate">
+                {game.title}
               </div>
 
               {/* Overlay Hover Actions */}
-              <div className="absolute inset-0 bg-blue-950/80 backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-3">
+              <div className="absolute inset-0 z-20 bg-blue-950/85 backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-3">
                 <button
                   onClick={() => setActivePlayGame(game)}
                   className="w-full py-1.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 rounded-lg text-xs font-black shadow-md flex items-center justify-center gap-1.5 transition-transform active:scale-95"
@@ -396,10 +479,10 @@ export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
 
             <div className="p-2.5 flex flex-col flex-1 justify-between gap-1">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black text-blue-600 dark:text-sky-400 uppercase tracking-wider">
+                <span className="text-[10px] font-black text-blue-600 dark:text-sky-400 uppercase tracking-wider truncate">
                   {game.providerName}
                 </span>
-                <span className="text-[9px] text-slate-400 font-bold flex items-center gap-0.5">
+                <span className="text-[9px] text-slate-400 font-mono tabular-nums font-bold flex items-center gap-0.5 shrink-0">
                   <User size={9} /> {game.players.toLocaleString()}
                 </span>
               </div>
@@ -409,8 +492,8 @@ export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
               </h3>
 
               {game.jackpot && (
-                <div className="text-[10px] font-black text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded text-center truncate">
-                  🏆 MAX: {game.jackpot.toLocaleString()} ฿
+                <div className="text-[10px] font-mono tabular-nums font-black text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded text-center truncate">
+                  MAX {game.jackpot.toLocaleString()} ฿
                 </div>
               )}
             </div>
@@ -444,30 +527,64 @@ export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
               </div>
 
               <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-center space-y-3">
-                <div className="text-slate-400 text-xs">{lang === 'th' ? 'เครดิตทดลองเล่นชั่วคราว:' : 'Demo Credit:'}</div>
-                <div className="text-3xl font-black text-emerald-400">100,000.00 DEMO ฿</div>
-                <p className="text-xs text-slate-400">
-                  {lang === 'th' ? 'สามารถทดลองกดสปินและทดสอบฟีเจอร์ได้ฟรี ไม่หักเครดิตจริง' : 'Enjoy unlimited demo spins with zero cost.'}
-                </p>
+                {activeDemoGame.category === 'crash' ? (
+                  <>
+                    <div className="text-slate-400 text-xs">{lang === 'th' ? 'ตัวคูณสด (Crash Live Multiplier):' : 'Live Crash Multiplier:'}</div>
+                    <div className={`text-4xl font-mono tabular-nums font-black ${crashBusted ? 'text-rose-500' : crashRunning ? 'text-amber-400' : 'text-emerald-400'}`}>
+                      {crashMultiplier.toFixed(2)}x
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      {crashRunning
+                        ? (lang === 'th' ? 'กำลังบิน! กด "ถอนเงินทันเวลา" ก่อนเครื่องบินตก' : 'Flying! Cash out before crash')
+                        : (lang === 'th' ? 'กดเริ่มบินเพื่อทดสอบเกม Aviator / JetX ฟรี' : 'Press Launch Flight to test Aviator / JetX')}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-slate-400 text-xs">{lang === 'th' ? 'เครดิตทดลองเล่นชั่วคราว:' : 'Demo Credit:'}</div>
+                    <div className="text-3xl font-mono tabular-nums font-black text-emerald-400">100,000.00 DEMO ฿</div>
+                    <p className="text-xs text-slate-400">
+                      {lang === 'th' ? 'สามารถทดลองกดเล่นและทดสอบฟีเจอร์ได้ฟรี ไม่หักเครดิตจริง' : 'Enjoy unlimited demo rounds with zero cost.'}
+                    </p>
+                  </>
+                )}
               </div>
 
               <div className="flex gap-2">
-                <button
-                  onClick={() => {
-                    toast.success(lang === 'th' ? 'ทดลองสปินฟรีเรียบร้อย!' : 'Demo spin simulated!');
-                  }}
-                  className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-xl font-black text-sm transition-colors flex items-center justify-center gap-2"
-                >
-                  <RefreshCw size={16} />
-                  <span>{lang === 'th' ? 'กดสปินทดลอง (Spin Demo)' : 'Spin Demo'}</span>
-                </button>
+                {activeDemoGame.category === 'crash' ? (
+                  crashRunning ? (
+                    <button
+                      onClick={cashOutCrashDemo}
+                      className="flex-1 py-3 bg-amber-400 hover:bg-amber-500 text-slate-950 rounded-xl font-black text-sm transition-colors"
+                    >
+                      {lang === 'th' ? `ถอนเงินทันที (${crashMultiplier.toFixed(2)}x)` : `Cash Out (${crashMultiplier.toFixed(2)}x)`}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={startCrashDemoFlight}
+                      className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-xl font-black text-sm transition-colors"
+                    >
+                      {lang === 'th' ? 'เริ่มบิน (Launch Crash Demo)' : 'Launch Flight'}
+                    </button>
+                  )
+                ) : (
+                  <button
+                    onClick={() => {
+                      toast.success(lang === 'th' ? 'ทดลองเล่นฟรีเรียบร้อย!' : 'Demo round simulated!');
+                    }}
+                    className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-xl font-black text-sm transition-colors flex items-center justify-center gap-2"
+                  >
+                    <RefreshCw size={16} />
+                    <span>{lang === 'th' ? 'กดสปินทดลอง (Spin Demo)' : 'Spin Demo'}</span>
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     const game = activeDemoGame;
                     setActiveDemoGame(null);
                     setActivePlayGame(game);
                   }}
-                  className="px-4 py-3 bg-amber-400 hover:bg-amber-500 text-slate-950 rounded-xl font-black text-sm"
+                  className="px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black text-sm"
                 >
                   {lang === 'th' ? 'เล่นเงินจริง' : 'Play Real'}
                 </button>

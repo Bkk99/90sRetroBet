@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Search, X, Trophy, Flame, Zap, Clock, ArrowRight, Shield, Bell } from 'lucide-react';
-import { getFootballLogoUrl } from '../services/footballLogos';
+import { getFootballLogoUrl, matchesTeamKeyword } from '../services/footballLogos';
 import { MiniTeamLogo } from './HeaderMatchBar';
 
 interface QuickSearchModalProps {
@@ -58,9 +58,9 @@ export function QuickSearchModal({
     }
     const q = query.toLowerCase().trim();
     return allMatches.filter(m => 
-      m.home?.toLowerCase().includes(q) ||
-      m.away?.toLowerCase().includes(q) ||
-      m.leagueName?.toLowerCase().includes(q) ||
+      matchesTeamKeyword(m.home || '', q) ||
+      matchesTeamKeyword(m.away || '', q) ||
+      (m.leagueName && m.leagueName.toLowerCase().includes(q)) ||
       (m.hdp && m.hdp.toLowerCase().includes(q))
     ).slice(0, 15);
   }, [allMatches, query]);
@@ -92,10 +92,10 @@ export function QuickSearchModal({
             <Search className="text-blue-600 dark:text-sky-400 shrink-0" size={20} />
             <input
               ref={inputRef}
-              type="text"
+              type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={isThai ? 'ค้นหาทีมฟุตบอล, ลีก, หรือราคาต่อรอง... (กด Esc เพื่อปิด)' : 'Search teams, leagues, or odds... (Esc to close)'}
+              placeholder={isThai ? 'ค้นหาทีมฟุตบอล (ไทย/อังกฤษ), ลีก, หรือราคาต่อรอง... (กด Esc เพื่อปิด)' : 'Search teams (TH/EN), leagues, or odds... (Esc to close)'}
               className="w-full bg-transparent text-sm md:text-base font-bold placeholder:text-slate-400 outline-none text-slate-900 dark:text-white"
             />
             {query && (
@@ -115,7 +115,7 @@ export function QuickSearchModal({
           {!query && (
             <div className="px-4 py-2 bg-blue-50/50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800/80 flex items-center gap-2 overflow-x-auto scrollbar-hide text-xs">
               <span className="text-[11px] font-bold text-slate-400 shrink-0">{isThai ? 'คำค้นยอดนิยม:' : 'Quick tags:'}</span>
-              {['Man City', 'Arsenal', 'Real Madrid', 'Barcelona', 'Liverpool', 'Bayern', 'PSG', 'Serie A'].map((tag) => (
+              {['ไทยลีก', 'บุรีรัมย์', 'กรุงเทพ', 'ประจวบ', 'ราชบุรี', 'Arsenal', 'Liverpool', 'Real Madrid', 'Barcelona'].map((tag) => (
                 <button
                   key={tag}
                   onClick={() => setQuery(tag)}
