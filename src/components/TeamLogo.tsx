@@ -1,5 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { getFootballLogoUrl, getLogoCandidateUrls, resolveNormalizedTeamName } from '../services/footballLogos';
+import {
+  getFootballLogoUrl,
+  getLeagueLogoUrl,
+  getLogoCandidateUrls,
+  resolveNormalizedTeamName,
+} from '../services/footballLogos';
 import { searchTeam, getTeamLogo } from '../services/sportService';
 
 interface TeamLogoProps {
@@ -14,11 +19,10 @@ interface CacheEntry {
   expiresAt: number;
 }
 
-const CACHE_STORAGE_KEY = 'retrobet_team_logo_cache_v2';
+const CACHE_STORAGE_KEY = 'retrobet_team_logo_cache_v3';
 const HIT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-const MISS_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const MISS_TTL_MS = 2 * 60 * 1000; // 2 minutes short retry TTL
 
-// Module-level memory cache & in-flight deduplication
 const memoryCache = new Map<string, CacheEntry>();
 const inFlightRequests = new Map<string, Promise<string[]>>();
 
@@ -37,7 +41,7 @@ function hydrateFromStorage() {
     const parsed = JSON.parse(raw) as Record<string, CacheEntry>;
     const now = Date.now();
     for (const [k, entry] of Object.entries(parsed)) {
-      if (entry && typeof entry.expiresAt === 'number' && entry.expiresAt > now) {
+      if (entry && entry.url && typeof entry.expiresAt === 'number' && entry.expiresAt > now) {
         memoryCache.set(k, entry);
       }
     }
@@ -53,7 +57,7 @@ function persistToStorage() {
     const obj: Record<string, CacheEntry> = {};
     let count = 0;
     for (const [k, entry] of memoryCache.entries()) {
-      if (entry.expiresAt > now && count < 400) {
+      if (entry.url && entry.expiresAt > now && count < 500) {
         obj[k] = entry;
         count++;
       }
@@ -67,7 +71,7 @@ function persistToStorage() {
 function setCachedLogo(key: string, url: string | null) {
   const ttl = url ? HIT_TTL_MS : MISS_TTL_MS;
   memoryCache.set(key, { url, expiresAt: Date.now() + ttl });
-  persistToStorage();
+  if (url) persistToStorage();
 }
 
 function getCachedLogo(key: string): CacheEntry | undefined {
@@ -90,25 +94,20 @@ async function resolveCandidateUrls(name: string, fallbackUrl?: string): Promise
     }
   };
 
-  // 1. Check verified cache hit first
+  if (fallbackUrl && (fallbackUrl.startsWith('http') || fallbackUrl.startsWith('/') || fallbackUrl.startsWith('data:'))) {
+    pushUnique(fallbackUrl);
+  }
+
   const cached = getCachedLogo(key);
-  if (cached) {
-    if (cached.url) {
-      pushUnique(cached.url);
-      pushUnique(fallbackUrl);
-      return candidates;
-    }
-    // Cached negative result — still allow explicit valid fallbackUrl if supplied
-    if (fallbackUrl) pushUnique(fallbackUrl);
+  if (cached?.url) {
+    pushUnique(cached.url);
     return candidates;
   }
 
-  // 2. Deduplicate concurrent lookups for the same club name
   const existingPromise = inFlightRequests.get(key);
   if (existingPromise) {
     const shared = await existingPromise;
     shared.forEach((u) => pushUnique(u));
-    pushUnique(fallbackUrl);
     return candidates;
   }
 
@@ -120,10 +119,9 @@ async function resolveCandidateUrls(name: string, fallbackUrl?: string): Promise
       }
     };
 
-    // A. Fast synchronous multi-source CDN & GitHub map candidates (API-Sports, luukhopman, Leo4815162342)
     getLogoCandidateUrls(name, fallbackUrl).forEach((u) => addFound(u));
 
-    // B. Backend SQLite + ESPN Hidden API + RapidAPI + TheSportsDB route
+    // Query backend logo resolver (SQLite + ESPN + RapidAPI + TheSportsDB)
     try {
       const normalizedQuery = resolveNormalizedTeamName(name);
       const controller = new AbortController();
@@ -137,10 +135,9 @@ async function resolveCandidateUrls(name: string, fallbackUrl?: string): Promise
         if (data?.logo) addFound(data.logo);
       }
     } catch {
-      // Non-fatal: proceed to direct sportService lookup
+      // Non-fatal
     }
 
-    // C. Direct sportService lookup (when no local/API match or as extra fallback)
     if (found.length === 0) {
       try {
         const entity = await searchTeam(name);
@@ -149,7 +146,7 @@ async function resolveCandidateUrls(name: string, fallbackUrl?: string): Promise
           addFound(sofaUrl);
         }
       } catch {
-        // Ignore RapidAPI network/rate-limit errors cleanly
+        // Ignore RapidAPI errors
       }
     }
 
@@ -162,61 +159,76 @@ async function resolveCandidateUrls(name: string, fallbackUrl?: string): Promise
   inFlightRequests.set(key, lookupPromise);
   try {
     const resolved = await lookupPromise;
-    return resolved;
+    resolved.forEach((u) => pushUnique(u));
+    return candidates;
   } finally {
     inFlightRequests.delete(key);
   }
 }
 
-/** 90s Retro Pixel-Crisp Football Crest Placeholder */
-const RetroFootballPlaceholder: React.FC<{ name: string; className: string }> = ({
-  name,
-  className,
-}) => {
-  const initials = name
-    ? name
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((w) => w[0]?.toUpperCase() || '')
-        .join('')
-    : '90';
+const SHIELD_PALETTES = [
+  ['#1d4ed8', '#38bdf8'],
+  ['#dc2626', '#fb7185'],
+  ['#059669', '#34d399'],
+  ['#7c3aed', '#a78bfa'],
+  ['#d97706', '#fbbf24'],
+  ['#0284c7', '#60a5fa'],
+  ['#be123c', '#f43f5e'],
+  ['#0f766e', '#2dd4bf'],
+];
+
+function hashTeamName(name: string): number {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) {
+    h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return h;
+}
+
+/** Deterministic Club Shield Crest Emblem Fallback (never renders a broken image) */
+const ClubShieldFallback: React.FC<{ name: string; className: string }> = ({ name, className }) => {
+  const clean = (name || 'FC').trim();
+  const words = clean.split(/\s+/).filter(Boolean);
+  const initials =
+    words.length >= 2
+      ? `${words[0][0] || ''}${words[1][0] || ''}`.toUpperCase()
+      : clean.slice(0, 2).toUpperCase() || 'FC';
+  const [primary, secondary] = SHIELD_PALETTES[hashTeamName(clean) % SHIELD_PALETTES.length];
+  const gradId = `shield-${hashTeamName(clean)}`;
 
   return (
     <div
-      className={`${className} shrink-0 relative inline-flex items-center justify-center rounded border border-slate-400/70 dark:border-sky-400/40 bg-slate-100 dark:bg-slate-800 shadow-xs select-none overflow-hidden`}
-      title={name ? `${name} (90s Classic Crest)` : 'Classic Football'}
-      aria-label={name || 'Football club'}
+      className={`${className} shrink-0 relative inline-flex items-center justify-center select-none overflow-hidden`}
+      title={clean}
+      aria-label={clean}
     >
-      <svg
-        viewBox="0 0 32 32"
-        className="w-[78%] h-[78%] text-slate-800 dark:text-slate-100"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        {/* Outer classic leather ball */}
-        <circle
-          cx="16"
-          cy="16"
-          r="13"
-          fill="currentColor"
-          fillOpacity="0.06"
-          stroke="currentColor"
-          strokeWidth="2.2"
+      <svg viewBox="0 0 32 32" className="w-full h-full drop-shadow-xs" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={primary} />
+            <stop offset="100%" stopColor={secondary} />
+          </linearGradient>
+        </defs>
+        <path
+          d="M16 2 L28 6.5 V15.5 C28 22.8 22.8 28 16 30.2 C9.2 28 4 22.8 4 15.5 V6.5 Z"
+          fill={`url(#${gradId})`}
+          stroke="#ffffff"
+          strokeOpacity="0.85"
+          strokeWidth="1.6"
         />
-        {/* Classic 90s center pentagon */}
-        <polygon
-          points="16,9.5 22,13.8 19.7,20.8 12.3,20.8 10,13.8"
-          fill="currentColor"
-        />
-        {/* Seams radiating out */}
-        <line x1="16" y1="9.5" x2="16" y2="3.2" stroke="currentColor" strokeWidth="1.8" />
-        <line x1="22" y1="13.8" x2="28" y2="11.5" stroke="currentColor" strokeWidth="1.8" />
-        <line x1="19.7" y1="20.8" x2="24" y2="26.5" stroke="currentColor" strokeWidth="1.8" />
-        <line x1="12.3" y1="20.8" x2="8" y2="26.5" stroke="currentColor" strokeWidth="1.8" />
-        <line x1="10" y1="13.8" x2="4" y2="11.5" stroke="currentColor" strokeWidth="1.8" />
+        <text
+          x="16"
+          y="19.5"
+          textAnchor="middle"
+          fill="#ffffff"
+          fontSize="10.5"
+          fontWeight="900"
+          fontFamily="ui-sans-serif, system-ui, sans-serif"
+          letterSpacing="-0.5"
+        >
+          {initials}
+        </text>
       </svg>
-      <span className="sr-only">{initials}</span>
     </div>
   );
 };
@@ -240,13 +252,13 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({
       return;
     }
 
-    // Immediate synchronous fast-path check to prevent flash of loading skeleton
     const key = normalizeKey(name);
     const cached = getCachedLogo(key);
     const quickLocal = getFootballLogoUrl(name, fallbackUrl);
 
     if (cached?.url) {
-      setCandidates([cached.url]);
+      const initial = fallbackUrl && fallbackUrl !== cached.url ? [cached.url, fallbackUrl] : [cached.url];
+      setCandidates(initial);
       setLoading(false);
       return;
     }
@@ -290,7 +302,6 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({
       return;
     }
 
-    // Last-chance sportService lookup if we haven't queried it yet (e.g. static map URL 404ed)
     if (name && !candidates.some((u) => u.includes('sofascore.app'))) {
       try {
         const entity = await searchTeam(name);
@@ -303,7 +314,7 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({
           }
         }
       } catch {
-        // Fall through to retro football icon placeholder
+        // Fall through to deterministic club shield emblem
       }
     }
 
@@ -316,14 +327,14 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({
   if (loading) {
     return (
       <div
-        className={`${className} shrink-0 rounded bg-slate-200 dark:bg-slate-700 animate-pulse`}
+        className={`${className} shrink-0 rounded-full bg-slate-200 dark:bg-slate-700 animate-pulse`}
         aria-hidden="true"
       />
     );
   }
 
   if (!currentUrl) {
-    return <RetroFootballPlaceholder name={name} className={className} />;
+    return <ClubShieldFallback name={name} className={className} />;
   }
 
   return (
@@ -338,5 +349,51 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({
         loading="lazy"
       />
     </div>
+  );
+};
+
+interface LeagueLogoProps {
+  src?: string;
+  name: string;
+  className?: string;
+}
+
+export const LeagueLogo: React.FC<LeagueLogoProps> = ({
+  src,
+  name,
+  className = 'w-5 h-5',
+}) => {
+  const resolvedUrl = getLeagueLogoUrl(name, src);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src, name]);
+
+  if (resolvedUrl && !failed) {
+    return (
+      <img
+        src={resolvedUrl}
+        alt={name}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`${className} rounded-full object-contain bg-white/95 p-0.5 shrink-0 shadow-xs`}
+        loading="lazy"
+      />
+    );
+  }
+
+  // Emoji string fallback if src was an emoji (e.g. 🏴󠁧󠁢󠁥󠁮󠁧󠁿)
+  if (src && !src.startsWith('http') && !src.startsWith('/')) {
+    return <span className="text-base leading-none shrink-0">{src}</span>;
+  }
+
+  return (
+    <span
+      className={`${className} rounded-full bg-white/20 text-amber-300 inline-flex items-center justify-center text-[11px] font-black shrink-0`}
+      aria-label={name}
+    >
+      🏆
+    </span>
   );
 };

@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { BarChart3, Swords, ChevronUp, Target, Activity, Flag } from 'lucide-react';
-import { getFootballLogoUrl } from '../services/footballLogos';
+import { TeamLogo } from './TeamLogo';
 
 interface MatchPossessionMiniChartProps {
   match: any;
@@ -64,10 +64,17 @@ export function getMatchPossessionStats(match: any) {
 
 export function MatchPossessionMiniChart({ match, lang = 'th', onClose, onOpenH2H }: MatchPossessionMiniChartProps) {
   const stats = getMatchPossessionStats(match);
-  const homeLogo = getFootballLogoUrl(match.home, match.homeLogo);
-  const awayLogo = getFootballLogoUrl(match.away, match.awayLogo);
-
   const isLive = match.isLive;
+  const homeColorClass = match.isHomeFavorite
+    ? 'text-red-600 dark:text-red-400'
+    : match.isAwayFavorite
+      ? 'text-sky-500 dark:text-sky-300'
+      : 'text-slate-900 dark:text-slate-100';
+  const awayColorClass = match.isAwayFavorite
+    ? 'text-red-600 dark:text-red-400'
+    : match.isHomeFavorite
+      ? 'text-sky-500 dark:text-sky-300'
+      : 'text-slate-900 dark:text-slate-100';
 
   return (
     <motion.div
@@ -135,14 +142,8 @@ export function MatchPossessionMiniChart({ match, lang = 'th', onClose, onOpenH2
           <div className="flex items-center justify-between text-xs font-black">
             {/* Home Team */}
             <div className="flex items-center gap-2 max-w-[45%]">
-              {homeLogo ? (
-                <img src={homeLogo} alt={match.home} className="w-5 h-5 object-contain shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
-              ) : (
-                <div className="w-5 h-5 rounded-full bg-blue-600/10 text-blue-600 text-[10px] font-bold flex items-center justify-center">
-                  {match.home.charAt(0)}
-                </div>
-              )}
-              <span className="truncate text-slate-900 dark:text-slate-100 font-bold">{match.home}</span>
+              <TeamLogo name={match.home} fallbackUrl={match.homeLogo} className="w-5 h-5" />
+              <span className={`truncate font-bold ${homeColorClass}`}>{match.home}</span>
               <span className="text-blue-600 dark:text-sky-400 font-black text-sm">{stats.homePossession}%</span>
             </div>
 
@@ -154,14 +155,8 @@ export function MatchPossessionMiniChart({ match, lang = 'th', onClose, onOpenH2
             {/* Away Team */}
             <div className="flex items-center gap-2 justify-end max-w-[45%]">
               <span className="text-amber-600 dark:text-amber-400 font-black text-sm">{stats.awayPossession}%</span>
-              <span className="truncate text-slate-900 dark:text-slate-100 font-bold">{match.away}</span>
-              {awayLogo ? (
-                <img src={awayLogo} alt={match.away} className="w-5 h-5 object-contain shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
-              ) : (
-                <div className="w-5 h-5 rounded-full bg-amber-600/10 text-amber-600 text-[10px] font-bold flex items-center justify-center">
-                  {match.away.charAt(0)}
-                </div>
-              )}
+              <span className={`truncate font-bold ${awayColorClass}`}>{match.away}</span>
+              <TeamLogo name={match.away} fallbackUrl={match.awayLogo} className="w-5 h-5" />
             </div>
           </div>
 

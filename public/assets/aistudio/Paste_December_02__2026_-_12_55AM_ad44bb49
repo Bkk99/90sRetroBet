@@ -1,0 +1,2276 @@
+"""
+title: Sports Bot Agent
+author: Dean Muscio (human) and Bullwinkle
+author_url: https://www.dmooseai.com
+version: 1.0.0
+license: MIT
+description: Live sports data from the MoneyLine Sports API (https://mlapi.bet) - games, scores, standings, teams, rosters, injuries, players, stats, odds/moneylines, player props, best lines, +EV/value/arbitrage edges, line movement and MoneyLine AI picks for NFL, NBA, MLB, NHL, NCAAF, NCAAB, EPL, MLS and the World Cup.
+requirements: httpx, tzdata
+
+MOOSEAI DEVELOPMENT:
+This tool was developed by MooseAI (Dean Muscio). In order to make this tool work in full you are required to create
+a free account with moneylineapp.com to generate your free API key.
+
+INSTALL (Open WebUI, self-hosted - works the same on Windows/Docker):
+  1. Open WebUI -> Workspace -> Tools -> "+" (Create new tool).
+  2. Paste this whole file, give it the ID "moneyline_sports_api", click Save.
+  3. Click the gear icon (Valves) on the tool and paste your MoneyLine API key into
+     "api_key" (create one at https://www.moneylineapp.com/dashboard -> API Keys).
+     Alternatively set the MONEYLINE_API_KEY environment variable on the Open WebUI
+     container/process, or let each user set their own key under the tool's User Valves.
+  4. In a chat (or in Workspace -> Models -> your model), enable the "MoneyLine Sports API"
+     tool. For local Ollama models, setting Function Calling = "Native" in the model's
+     Advanced Params usually gives the most reliable tool calls.
+
+API FACTS (verified from https://www.moneylineapp.com/docs, https://mlapi.bet/llms.txt and
+https://www.moneylineapp.com/openapi.json on 2026-11-28):
+  - Base URL: https://mlapi.bet  (all data routes live under /v1, e.g. /v1/events/today).
+  - Auth: header `x-api-key: <key>`. Missing/invalid key -> 401 ERR_API_KEY_MISSING / ERR_API_KEY_INVALID.
+  - Envelope: {"success": bool, "data": ..., "meta": {...}, "error": {"message","statusCode","code"} | null}.
+  - Rate limits: fixed per-minute window; 429 with Retry-After (ERR_RATE_LIMITED) or monthly
+    credit exhaustion (ERR_CREDIT_LIMIT). Responses carry x-credits-cost / x-credits-remaining.
+  - Credits: most data calls cost 1 credit; /v1/odds = 6, /v1/player-props = 8,
+    /v1/events/{id}/odds = 3, /v1/events/{id}/player-props = 4, POST /v1/ai/chat = ~17-113.
+  - League IDs: nfl, nba, mlb, nhl, ncaa_football, ncaa_basketball, soccer_epl, soccer_mls, soccer_world_cup.
+  - GET /public/leagues/{league}/games (upcoming games with best moneyline) is a public route that
+    needs no key and costs no credits.
+
+ASSUMPTIONS / NOTES:
+  - The docs fully document request parameters, but some response bodies (standings, team stats,
+    player stats, schedules, play-by-play) are only loosely specified. Those tools return compact
+    JSON (nulls stripped, truncated to `max_output_chars`) instead of guessing a text layout.
+  - Times are shown in the timezone from the `timezone` valve (default America/New_York; the API's
+    "today" is also the America/New_York calendar day).
+  - There is no player-name search endpoint, so search_players filters /v1/players client-side
+    (scanning up to `max_player_search_pages` pages = that many credits when no team is given).
+  - MoneyLine is a data provider, not a sportsbook. Nothing here places bets.
+"""
+
+import asyncio
+import json
+import os
+import time
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+
+import httpx
+from pydantic import BaseModel, Field
+
+try:  # zoneinfo needs the tzdata package on Windows; fall back to UTC if unavailable.
+    from zoneinfo import ZoneInfo
+except Exception:  # pragma: no cover
+    ZoneInfo = None  # type: ignore
+
+
+# --------------------------------------------------------------------------------------
+# Constants & normalisation tables
+# --------------------------------------------------------------------------------------
+
+LEAGUE_IDS = [
+    "nfl",
+    "nba",
+    "mlb",
+    "nhl",
+    "ncaa_football",
+    "ncaa_basketball",
+    "soccer_epl",
+    "soccer_mls",
+    "soccer_world_cup",
+]
+
+LEAGUE_ALIASES = {
+    "football": "nfl",
+    "pro football": "nfl",
+    "basketball": "nba",
+    "baseball": "mlb",
+    "hockey": "nhl",
+    "ncaaf": "ncaa_football",
+    "cfb": "ncaa_football",
+    "college football": "ncaa_football",
+    "ncaa football": "ncaa_football",
+    "ncaab": "ncaa_basketball",
+    "cbb": "ncaa_basketball",
+    "college basketball": "ncaa_basketball",
+    "ncaa basketball": "ncaa_basketball",
+    "ncaam": "ncaa_basketball",
+    "epl": "soccer_epl",
+    "premier league": "soccer_epl",
+    "english premier league": "soccer_epl",
+    "mls": "soccer_mls",
+    "major league soccer": "soccer_mls",
+    "world cup": "soccer_world_cup",
+    "fifa world cup": "soccer_world_cup",
+    "worldcup": "soccer_world_cup",
+}
+
+MARKET_ALIASES = {
+    "h2h": "moneyline",
+    "ml": "moneyline",
+    "money line": "moneyline",
+    "spreads": "spread",
+    "point spread": "spread",
+    "totals": "total",
+    "over/under": "total",
+    "over under": "total",
+}
+
+SOURCE_TYPES = {"all", "sportsbook", "dfs", "exchange"}
+
+
+class MoneylineError(Exception):
+    """Raised for any API/transport failure; message is already user-friendly."""
+
+
+EventEmitter = Optional[Callable[[dict], Awaitable[None]]]
+
+
+# --------------------------------------------------------------------------------------
+# Small pure helpers (module level so Open WebUI does not expose them as tools)
+# --------------------------------------------------------------------------------------
+
+
+def _norm_league(league: Optional[str], required: bool = False) -> Optional[str]:
+    if league is None or str(league).strip() == "":
+        if required:
+            raise MoneylineError(
+                "A league is required. Use one of: " + ", ".join(LEAGUE_IDS)
+            )
+        return None
+    key = str(league).strip().lower().replace("-", "_")
+    if key in LEAGUE_IDS:
+        return key
+    spaced = key.replace("_", " ")
+    if spaced in LEAGUE_ALIASES:
+        return LEAGUE_ALIASES[spaced]
+    if key in LEAGUE_ALIASES:
+        return LEAGUE_ALIASES[key]
+    raise MoneylineError(
+        f"Unknown league '{league}'. Use one of: " + ", ".join(LEAGUE_IDS)
+    )
+
+
+def _norm_market(market: Optional[str]) -> Optional[str]:
+    if market is None or str(market).strip() == "":
+        return None
+    key = str(market).strip().lower()
+    return MARKET_ALIASES.get(key, key.replace(" ", "_"))
+
+
+def _norm_source(source_type: Optional[str]) -> Optional[str]:
+    if source_type is None or str(source_type).strip() == "":
+        return None
+    key = str(source_type).strip().lower()
+    if key not in SOURCE_TYPES:
+        raise MoneylineError(
+            f"Invalid source_type '{source_type}'. Use: all, sportsbook, dfs, exchange."
+        )
+    return key
+
+
+def _clean_params(params: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for k, v in (params or {}).items():
+        if v is None or (isinstance(v, str) and v.strip() == ""):
+            continue
+        if isinstance(v, bool):
+            v = "true" if v else "false"
+        out[k] = v
+    return out
+
+
+def _strip_nulls(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k: _strip_nulls(v) for k, v in obj.items() if v not in (None, [], {})}
+    if isinstance(obj, list):
+        return [_strip_nulls(v) for v in obj]
+    return obj
+
+
+def _fmt_odds(price: Any) -> str:
+    if price is None or price == "":
+        return "n/a"
+    try:
+        p = float(price)
+    except (TypeError, ValueError):
+        return str(price)
+    p_str = f"{p:.1f}".rstrip("0").rstrip(".") if p != int(p) else str(int(p))
+    return f"+{p_str}" if p > 0 else p_str
+
+
+def _fmt_pct(rate: Any, already_pct: bool = False) -> str:
+    if rate is None:
+        return "n/a"
+    try:
+        r = float(rate)
+    except (TypeError, ValueError):
+        return str(rate)
+    return f"{r:.1f}%" if already_pct else f"{r * 100:.1f}%"
+
+
+def _fmt_point(point: Any, signed: bool = False) -> str:
+    if point is None or point == "":
+        return ""
+    try:
+        p = float(point)
+    except (TypeError, ValueError):
+        return str(point)
+    s = str(int(p)) if p == int(p) else f"{p:g}"
+    return f"+{s}" if signed and p > 0 else s
+
+
+def _fmt_time(iso: Optional[str], tz_name: str, tba: bool = False) -> str:
+    if not iso:
+        return "time n/a"
+    try:
+        dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        tz = None
+        if ZoneInfo is not None:
+            try:
+                tz = ZoneInfo(tz_name)
+            except Exception:
+                tz = None
+        dt = dt.astimezone(tz or timezone.utc)
+        if tba:
+            return dt.strftime("%a %b %d") + " (time TBA)"
+        return dt.strftime("%a %b %d, %I:%M %p %Z").replace(" 0", " ")
+    except Exception:
+        return str(iso)
+
+
+def _as_list(data: Any, *keys: str) -> List[Any]:
+    """Return a list from data directly, or from the first matching key of a dict."""
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for k in keys:
+            if isinstance(data.get(k), list):
+                return data[k]
+    return []
+
+
+def _matchup(obj: dict) -> str:
+    home = obj.get("homeTeamName") or obj.get("homeTeam") or ""
+    away = obj.get("awayTeamName") or obj.get("awayTeam") or ""
+    if home or away:
+        return f"{away or '?'} @ {home or '?'}"
+    return obj.get("matchup") or obj.get("name") or ""
+
+
+def _fmt_event(ev: dict, tz_name: str) -> str:
+    eid = ev.get("eventId", "?")
+    line = f"- [{eid}] {_matchup(ev)} | {_fmt_time(ev.get('startTime'), tz_name, bool(ev.get('startTimeTBA')))}"
+    status = ev.get("status")
+    scores = ev.get("scores") or {}
+    if status:
+        line += f" | {status}"
+    if isinstance(scores, dict) and (
+        scores.get("home") is not None or scores.get("away") is not None
+    ):
+        line += f" | score {ev.get('awayTeamName', 'Away')} {scores.get('away', '-')} - {scores.get('home', '-')} {ev.get('homeTeamName', 'Home')}"
+    if status == "in_progress":
+        extras = " ".join(
+            str(x) for x in (ev.get("period"), ev.get("clock")) if x not in (None, "")
+        )
+        if extras:
+            line += f" ({extras})"
+    if ev.get("winnerTeamName"):
+        line += f" | winner: {ev['winnerTeamName']}"
+    elif ev.get("outcome") == "draw":
+        line += " | draw"
+    if ev.get("neutralSite"):
+        line += " | neutral site"
+    return line
+
+
+def _page_note(meta: dict, shown: int) -> str:
+    if not isinstance(meta, dict):
+        return ""
+    parts = []
+    if meta.get("total") is not None:
+        parts.append(f"total {meta['total']}")
+    if meta.get("page") is not None and meta.get("pages") is not None:
+        parts.append(f"page {meta['page']}/{meta['pages']}")
+    return f"(showing {shown}{', ' + ', '.join(parts) if parts else ''})"
+
+
+# --------------------------------------------------------------------------------------
+# Tools
+# --------------------------------------------------------------------------------------
+
+
+class Tools:
+    class Valves(BaseModel):
+        api_key: str = Field(
+            default="",
+            description="MoneyLine API key (sent as the x-api-key header). Create one at https://www.moneylineapp.com/dashboard. Falls back to the MONEYLINE_API_KEY env var.",
+        )
+        base_url: str = Field(
+            default="https://mlapi.bet",
+            description="API root. Data routes are appended as /v1/... (do not include /v1 here; it is stripped if present).",
+        )
+        timeout_seconds: float = Field(
+            default=20.0, description="HTTP timeout per request (seconds)."
+        )
+        max_retries: int = Field(
+            default=2,
+            description="Retries for timeouts, connection errors, 5xx and short 429 waits.",
+        )
+        max_rate_limit_wait: int = Field(
+            default=15,
+            description="If a 429 Retry-After is <= this many seconds, wait and retry; otherwise return an error immediately.",
+        )
+        default_league: str = Field(
+            default="",
+            description="Optional default league used when the model does not pass one (e.g. nba, nfl, ncaa_football).",
+        )
+        timezone: str = Field(
+            default="America/New_York",
+            description="IANA timezone used to display game times (e.g. America/Chicago, Europe/London).",
+        )
+        max_items: int = Field(
+            default=15,
+            description="Max rows (games, props, edges...) rendered per response - keeps local-model context small.",
+        )
+        max_output_chars: int = Field(
+            default=8000,
+            description="Hard cap on characters returned to the model.",
+        )
+        response_format: str = Field(
+            default="text",
+            description="'text' = concise readable summaries (best for chat). 'json' = compact raw API data.",
+        )
+        show_credit_usage: bool = Field(
+            default=True,
+            description="Append credits used / remaining (from x-credits-* headers) to each response.",
+        )
+        max_player_search_pages: int = Field(
+            default=5,
+            description="Pages (100 players each, 1 credit each) scanned by search_players when no team_id is given.",
+        )
+        enable_ai_chat: bool = Field(
+            default=True,
+            description="Allow the ask_moneyline_ai tool (POST /v1/ai/chat costs ~17-113 credits per call).",
+        )
+
+    class UserValves(BaseModel):
+        api_key: str = Field(
+            default="",
+            description="Optional personal MoneyLine API key. Overrides the admin key when set.",
+        )
+        timezone: str = Field(
+            default="",
+            description="Optional personal display timezone (IANA name). Overrides the admin setting.",
+        )
+
+    def __init__(self):
+        self.valves = self.Valves()
+        # Tool output is returned to the model as-is (no citation spam in the UI).
+        self.citation = False
+        # Test hook: an httpx transport (e.g. httpx.MockTransport). Never set in production.
+        self._transport: Optional[httpx.AsyncBaseTransport] = None
+
+    # ------------------------------------------------------------------ internals
+
+    def _user_valves(self, user: Optional[dict]) -> Any:
+        if isinstance(user, dict):
+            return user.get("valves")
+        return None
+
+    def _api_key(self, user: Optional[dict]) -> str:
+        uv = self._user_valves(user)
+        key = (getattr(uv, "api_key", "") or "").strip() if uv else ""
+        return (
+            key
+            or (self.valves.api_key or "").strip()
+            or os.environ.get("MONEYLINE_API_KEY", "").strip()
+        )
+
+    def _tz(self, user: Optional[dict]) -> str:
+        uv = self._user_valves(user)
+        tz = (getattr(uv, "timezone", "") or "").strip() if uv else ""
+        return tz or self.valves.timezone or "America/New_York"
+
+    def _root(self) -> str:
+        root = (self.valves.base_url or "https://mlapi.bet").strip().rstrip("/")
+        if root.endswith("/v1"):
+            root = root[:-3]
+        return root
+
+    def _league(self, league: Optional[str], required: bool = False) -> Optional[str]:
+        return _norm_league(
+            league or self.valves.default_league or None, required=required
+        )
+
+    async def _emit(
+        self, emitter: EventEmitter, description: str, done: bool = False
+    ) -> None:
+        if emitter is None:
+            return
+        try:
+            await emitter(
+                {"type": "status", "data": {"description": description, "done": done}}
+            )
+        except Exception:
+            pass  # status updates must never break the tool
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        params: Optional[Dict[str, Any]] = None,
+        json_body: Optional[dict] = None,
+        user: Optional[dict] = None,
+        emitter: EventEmitter = None,
+        require_key: bool = True,
+    ) -> Tuple[dict, Dict[str, str]]:
+        """Perform a request with retries. Returns (envelope, headers) or raises MoneylineError."""
+        key = self._api_key(user)
+        if require_key and not key:
+            raise MoneylineError(
+                "No MoneyLine API key configured. An admin should open Workspace > Tools > "
+                "MoneyLine Sports API > Valves and set 'api_key' (get one at "
+                "https://www.moneylineapp.com/dashboard), or set it in your User Valves."
+            )
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": "open-webui-moneyline-tool/1.0",
+        }
+        if key:
+            headers["x-api-key"] = key
+        url = self._root() + path
+        query = _clean_params(params)
+        attempts = max(0, int(self.valves.max_retries)) + 1
+        last_err = "unknown error"
+
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(float(self.valves.timeout_seconds)),
+            transport=self._transport,
+            follow_redirects=True,
+        ) as client:
+            for attempt in range(1, attempts + 1):
+                try:
+                    resp = await client.request(
+                        method, url, params=query, json=json_body, headers=headers
+                    )
+                except httpx.TimeoutException:
+                    last_err = f"request timed out after {self.valves.timeout_seconds}s"
+                except httpx.RequestError as e:
+                    last_err = f"connection error ({type(e).__name__}: {e})"
+                else:
+                    try:
+                        body = resp.json()
+                    except ValueError:
+                        body = None
+                    if (
+                        resp.status_code < 400
+                        and isinstance(body, dict)
+                        and body.get("success", True) is not False
+                    ):
+                        return body, dict(resp.headers)
+                    if resp.status_code < 400 and body is None:
+                        raise MoneylineError(
+                            f"Unexpected non-JSON response from {path}: {resp.text[:200]}"
+                        )
+
+                    err = (
+                        (body or {}).get("error") or {}
+                        if isinstance(body, dict)
+                        else {}
+                    )
+                    code = err.get("code", "")
+                    msg = err.get("message") or resp.text[:200] or resp.reason_phrase
+                    status = resp.status_code
+
+                    if status == 429:
+                        if code == "ERR_CREDIT_LIMIT":
+                            raise MoneylineError(
+                                f"Monthly MoneyLine credit limit reached ({msg}). Upgrade the plan or wait for the reset."
+                            )
+                        wait = self._retry_after(resp.headers)
+                        if (
+                            attempt < attempts
+                            and wait <= self.valves.max_rate_limit_wait
+                        ):
+                            await self._emit(
+                                emitter,
+                                f"MoneyLine rate limit hit - retrying in {wait}s...",
+                            )
+                            await asyncio.sleep(wait)
+                            continue
+                        raise MoneylineError(
+                            f"MoneyLine rate limit exceeded ({msg}). Try again in about {wait}s."
+                        )
+                    if status in (401,):
+                        raise MoneylineError(
+                            f"Authentication failed ({code or status}): {msg} Check the api_key valve."
+                        )
+                    if status == 403:
+                        raise MoneylineError(f"Access denied ({code or status}): {msg}")
+                    if status == 404:
+                        raise MoneylineError(f"Not found ({code or status}): {msg}")
+                    if status == 400:
+                        raise MoneylineError(
+                            f"Invalid request ({code or status}): {msg}"
+                        )
+                    last_err = f"HTTP {status} {code}: {msg}".strip()
+                    if status < 500 or method.upper() != "GET":
+                        raise MoneylineError(last_err)
+                if attempt < attempts:
+                    backoff = min(2 ** (attempt - 1), 8)
+                    await self._emit(
+                        emitter,
+                        f"MoneyLine API issue ({last_err}); retrying in {backoff}s...",
+                    )
+                    await asyncio.sleep(backoff)
+        raise MoneylineError(
+            f"MoneyLine API unavailable after {attempts} attempt(s): {last_err}"
+        )
+
+    @staticmethod
+    def _retry_after(headers: httpx.Headers) -> int:
+        ra = headers.get("retry-after")
+        if ra:
+            try:
+                return max(1, int(float(ra)))
+            except ValueError:
+                pass
+        reset = headers.get("x-ratelimit-reset")
+        if reset:
+            try:
+                return max(1, int(float(reset) - time.time()))
+            except ValueError:
+                pass
+        return 60
+
+    def _footer(self, headers: Dict[str, str]) -> str:
+        if not self.valves.show_credit_usage or not headers:
+            return ""
+        h = {k.lower(): v for k, v in headers.items()}
+        parts = []
+        if h.get("x-credits-cost"):
+            parts.append(f"credits used: {h['x-credits-cost']}")
+        if h.get("x-credits-remaining"):
+            parts.append(f"remaining: {h['x-credits-remaining']}")
+        return f"\n\n[MoneyLine {', '.join(parts)}]" if parts else ""
+
+    def _finish(self, text: str, headers: Optional[Dict[str, str]] = None) -> str:
+        text = (text or "").strip() + self._footer(headers or {})
+        cap = max(500, int(self.valves.max_output_chars))
+        if len(text) > cap:
+            text = (
+                text[:cap].rstrip()
+                + "\n...[truncated - narrow the query (league/market/limit) for more detail]"
+            )
+        return text
+
+    def _json(self, data: Any, meta: Optional[dict] = None) -> str:
+        payload: Dict[str, Any] = {"data": _strip_nulls(data)}
+        if meta:
+            payload["meta"] = {k: v for k, v in meta.items() if k != "requestId"}
+        return json.dumps(payload, separators=(",", ":"), default=str)
+
+    def _limit(self, limit: Optional[int], hard_max: int = 50) -> int:
+        try:
+            n = int(limit) if limit else int(self.valves.max_items)
+        except (TypeError, ValueError):
+            n = int(self.valves.max_items)
+        return max(1, min(n, hard_max))
+
+    async def _run(
+        self,
+        label: str,
+        emitter: EventEmitter,
+        coro_factory: Callable[[], Awaitable[Tuple[str, Dict[str, str]]]],
+    ) -> str:
+        """Wrap a tool body with status events and uniform error handling."""
+        await self._emit(emitter, f"MoneyLine: {label}...")
+        try:
+            text, headers = await coro_factory()
+            await self._emit(emitter, f"MoneyLine: {label} - done", done=True)
+            return self._finish(text, headers)
+        except MoneylineError as e:
+            await self._emit(emitter, f"MoneyLine: {label} - failed", done=True)
+            return f"Error: {e}"
+        except Exception as e:  # never raise into Open WebUI
+            await self._emit(emitter, f"MoneyLine: {label} - failed", done=True)
+            return f"Error: unexpected {type(e).__name__}: {e}"
+
+    async def _simple(
+        self,
+        label: str,
+        path: str,
+        params: Optional[dict],
+        user: Optional[dict],
+        emitter: EventEmitter,
+        render: Callable[[Any, dict], str],
+    ) -> str:
+        """GET path, then render(data, meta) in text mode or compact JSON in json mode."""
+
+        async def body():
+            env, headers = await self._request(
+                "GET", path, params, user=user, emitter=emitter
+            )
+            data, meta = env.get("data", env), env.get("meta") or {}
+            if (self.valves.response_format or "text").lower() == "json":
+                return self._json(data, meta), headers
+            return render(data, meta), headers
+
+        return await self._run(label, emitter, body)
+
+    def _render_json(self, title: str) -> Callable[[Any, dict], str]:
+        def render(data: Any, meta: dict) -> str:
+            extra = {k: v for k, v in (meta or {}).items() if k not in ("requestId",)}
+            out = f"{title}\n" + json.dumps(
+                _strip_nulls(data), separators=(",", ":"), default=str
+            )
+            if extra:
+                out += "\nmeta: " + json.dumps(
+                    extra, separators=(",", ":"), default=str
+                )
+            return out
+
+        return render
+
+    def _render_events(
+        self, title: str, user: Optional[dict]
+    ) -> Callable[[Any, dict], str]:
+        tz = self._tz(user)
+
+        def render(data: Any, meta: dict) -> str:
+            events = _as_list(data, "events", "games", "schedule")
+            if not events:
+                return f"{title}: no games found."
+            shown = events[: self.valves.max_items]
+            lines = [f"{title} {_page_note(meta, len(shown))}".strip()]
+            lines += [_fmt_event(e, tz) for e in shown if isinstance(e, dict)]
+            if len(events) > len(shown):
+                lines.append(
+                    f"...{len(events) - len(shown)} more not shown (raise max_items or filter)."
+                )
+            lines.append(
+                "Use the [eventId] with get_game_odds / get_event_details / get_player_props."
+            )
+            return "\n".join(lines)
+
+        return render
+
+    # ================================================================== SPORTS / LEAGUES
+
+    async def list_sports_and_leagues(
+        self, __user__: Optional[dict] = None, __event_emitter__: EventEmitter = None
+    ) -> str:
+        """
+        List every sport and league the MoneyLine API covers, with the league IDs other tools expect
+        (e.g. nba, nfl, mlb, nhl, ncaa_football, ncaa_basketball, soccer_epl, soccer_mls, soccer_world_cup).
+        :return: Sports with their league IDs and names.
+        """
+
+        def render(data: Any, meta: dict) -> str:
+            lines = ["Supported sports and leagues:"]
+            for s in _as_list(data, "sports"):
+                leagues = ", ".join(
+                    f"{l.get('name', l.get('leagueId'))} ({l.get('leagueId')})"
+                    for l in s.get("leagues", [])
+                )
+                lines.append(f"- {s.get('sport', '?')}: {leagues}")
+            return "\n".join(lines)
+
+        return await self._simple(
+            "listing sports", "/v1/sports", None, __user__, __event_emitter__, render
+        )
+
+    async def get_standings(
+        self,
+        league: str,
+        conference: Optional[str] = None,
+        division: Optional[str] = None,
+        season: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get current league standings (win/loss tables).
+        :param league: League ID: nfl, nba, mlb, nhl, ncaa_football, ncaa_basketball, soccer_epl, soccer_mls, soccer_world_cup.
+        :param conference: Optional conference filter, e.g. "Eastern".
+        :param division: Optional division filter, e.g. "Atlantic".
+        :param season: Optional earlier season, e.g. "2025-26" (use "2026" style for MLB/MLS). Omit for current.
+        :return: Standings data.
+        """
+        try:
+            lg = self._league(league, required=True)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        return await self._simple(
+            f"{lg} standings",
+            f"/v1/leagues/{lg}/standings",
+            {"conference": conference, "division": division, "season": season},
+            __user__,
+            __event_emitter__,
+            self._render_json(f"{lg.upper()} standings (JSON):"),
+        )
+
+    async def get_rankings(
+        self,
+        league: str = "ncaa_football",
+        poll: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get the latest college poll rankings (Top 25).
+        :param league: ncaa_football or ncaa_basketball.
+        :param poll: ncaa_football: ap (default), cfp, coaches. ncaa_basketball: ap, coaches.
+        :return: Ranked teams with records.
+        """
+        try:
+            lg = self._league(league, required=True)
+        except MoneylineError as e:
+            return f"Error: {e}"
+
+        def render(data: Any, meta: dict) -> str:
+            d = data if isinstance(data, dict) else {}
+            ranks = _as_list(data, "rankings")
+            lines = [
+                f"{lg} {str(d.get('pollType', poll or '')).upper()} poll {d.get('season', '')}:".replace(
+                    "  ", " "
+                )
+            ]
+            for r in ranks[:25]:
+                pts = f", {r['points']} pts" if r.get("points") is not None else ""
+                lines.append(
+                    f"{r.get('rank')}. {r.get('teamName')} ({r.get('record', '')}{pts}) [{r.get('teamId')}]"
+                )
+            return "\n".join(lines) if ranks else "No rankings available."
+
+        return await self._simple(
+            f"{lg} rankings",
+            f"/v1/leagues/{lg}/rankings",
+            {"poll": poll},
+            __user__,
+            __event_emitter__,
+            render,
+        )
+
+    # ================================================================== EVENTS / SCORES
+
+    async def get_todays_games(
+        self,
+        league: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get today's games (America/New_York calendar day) with start times, status and scores.
+        :param league: Optional league ID (nba, nfl, mlb, nhl, ncaa_football, ncaa_basketball, soccer_epl, soccer_mls, soccer_world_cup). Omit for all leagues.
+        :return: List of games with eventIds.
+        """
+        try:
+            lg = self._league(league)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        return await self._simple(
+            "today's games",
+            "/v1/events/today",
+            {"league": lg},
+            __user__,
+            __event_emitter__,
+            self._render_events(
+                f"Today's games{' (' + lg + ')' if lg else ''}", __user__
+            ),
+        )
+
+    async def get_live_scores(
+        self,
+        league: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get games in progress right now with live scores, period and clock.
+        :param league: Optional league ID filter (e.g. nba, nfl). Omit for all leagues.
+        :return: Live games with scores.
+        """
+        try:
+            lg = self._league(league)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        return await self._simple(
+            "live scores",
+            "/v1/events/live",
+            {"league": lg},
+            __user__,
+            __event_emitter__,
+            self._render_events(f"Live games{' (' + lg + ')' if lg else ''}", __user__),
+        )
+
+    async def get_scores(
+        self,
+        league: str,
+        date: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get game scores/results for a league on a given date (finals include the winner).
+        :param league: League ID (nba, nfl, mlb, nhl, ncaa_football, ncaa_basketball, soccer_epl, soccer_mls, soccer_world_cup).
+        :param date: Date as YYYY-MM-DD. Omit for today.
+        :return: Games with scores and outcomes.
+        """
+        try:
+            lg = self._league(league, required=True)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        return await self._simple(
+            f"{lg} scores",
+            f"/v1/leagues/{lg}/scores",
+            {"date": date},
+            __user__,
+            __event_emitter__,
+            self._render_events(f"{lg.upper()} scores {date or 'today'}", __user__),
+        )
+
+    async def get_schedule(
+        self,
+        league: Optional[str] = None,
+        date: Optional[str] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: Optional[int] = None,
+        page: int = 1,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Search games (past or upcoming) by league, exact date or date range, and status.
+        :param league: Optional league ID (nba, nfl, mlb, nhl, ncaa_football, ncaa_basketball, soccer_epl, soccer_mls, soccer_world_cup).
+        :param date: Exact date YYYY-MM-DD (do not combine with start_date/end_date).
+        :param start_date: Range start, YYYY-MM-DD or ISO 8601.
+        :param end_date: Range end, YYYY-MM-DD or ISO 8601.
+        :param status: Optional: scheduled, in_progress, final, postponed, cancelled, no_result.
+        :param limit: Max games to return (1-100).
+        :param page: Page number for more results.
+        :return: Games with eventIds, times, status and scores.
+        """
+        try:
+            lg = self._league(league)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        params = {
+            "league": lg,
+            "date": date,
+            "from": start_date,
+            "to": end_date,
+            "status": (status or "").lower() or None,
+            "limit": self._limit(limit, 100),
+            "page": page,
+        }
+        return await self._simple(
+            "searching games",
+            "/v1/events",
+            params,
+            __user__,
+            __event_emitter__,
+            self._render_events("Games", __user__),
+        )
+
+    async def get_event_details(
+        self,
+        event_id: str,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get full details for one game (teams, start time, status, score/box score, venue, outcome).
+        :param event_id: MoneyLine eventId, e.g. "nba-ev-311286" (get it from get_todays_games or get_schedule).
+        :return: Event details as compact JSON plus a one-line summary.
+        """
+        tz = self._tz(__user__)
+
+        def render(data: Any, meta: dict) -> str:
+            head = _fmt_event(data, tz) if isinstance(data, dict) else ""
+            return (
+                head
+                + "\nDetails (JSON): "
+                + json.dumps(_strip_nulls(data), separators=(",", ":"), default=str)
+            )
+
+        return await self._simple(
+            "event details",
+            f"/v1/events/{event_id.strip()}",
+            None,
+            __user__,
+            __event_emitter__,
+            render,
+        )
+
+    async def get_play_by_play(
+        self,
+        event_id: str,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get play-by-play data for a game.
+        :param event_id: MoneyLine eventId, e.g. "nfl-ev-123".
+        :return: Play-by-play as compact JSON (truncated if long).
+        """
+        return await self._simple(
+            "play-by-play",
+            f"/v1/events/{event_id.strip()}/play-by-play",
+            None,
+            __user__,
+            __event_emitter__,
+            self._render_json(f"Play-by-play for {event_id} (JSON):"),
+        )
+
+    # ================================================================== TEAMS
+
+    async def search_teams(
+        self,
+        league: str,
+        name: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        List teams in a league, optionally filtered by name, to find a teamId (e.g. "nba-bos").
+        :param league: League ID (nba, nfl, mlb, nhl, ncaa_football, ncaa_basketball, soccer_epl, soccer_mls, soccer_world_cup).
+        :param name: Optional case-insensitive name/abbreviation filter, e.g. "celtics" or "BOS".
+        :return: Matching teams with teamIds.
+        """
+        try:
+            lg = self._league(league, required=True)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        q = (name or "").strip().lower()
+
+        def render(data: Any, meta: dict) -> str:
+            teams = [t for t in _as_list(data, "teams") if isinstance(t, dict)]
+            if q:
+                teams = [
+                    t
+                    for t in teams
+                    if q in str(t.get("name", "")).lower()
+                    or q == str(t.get("abbreviation", "")).lower()
+                    or q in str(t.get("teamId", "")).lower()
+                ]
+            if not teams:
+                return (
+                    f"No {lg} teams match '{name}'."
+                    if q
+                    else f"No teams found for {lg}."
+                )
+            cap = 200 if not q else self.valves.max_items
+            lines = [
+                f"{lg} teams{' matching ' + repr(name) if q else ''} ({len(teams)}):"
+            ]
+            for t in teams[:cap]:
+                abbr = f" ({t['abbreviation']})" if t.get("abbreviation") else ""
+                lines.append(f"- {t.get('name')}{abbr}: {t.get('teamId')}")
+            return "\n".join(lines)
+
+        return await self._simple(
+            f"{lg} teams",
+            f"/v1/leagues/{lg}/teams",
+            None,
+            __user__,
+            __event_emitter__,
+            render,
+        )
+
+    async def get_team_roster(
+        self,
+        team_id: str,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get a team's current roster (players with playerIds, positions and numbers).
+        :param team_id: MoneyLine teamId, e.g. "nba-bos" (find it with search_teams).
+        :return: Roster list.
+        """
+
+        def render(data: Any, meta: dict) -> str:
+            players = _as_list(data, "players", "roster")
+            if not players:
+                return self._render_json(f"Roster for {team_id} (JSON):")(data, meta)
+            lines = [f"Roster for {team_id} ({len(players)} players):"]
+            for p in players:
+                num = f"#{p['number']} " if p.get("number") not in (None, "") else ""
+                lines.append(
+                    f"- {num}{p.get('name')} {p.get('position') or ''} [{p.get('playerId')}]".rstrip()
+                )
+            return "\n".join(lines)
+
+        return await self._simple(
+            "team roster",
+            f"/v1/teams/{team_id.strip()}/roster",
+            None,
+            __user__,
+            __event_emitter__,
+            render,
+        )
+
+    async def get_team_injuries(
+        self,
+        team_id: str,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get a team's current injury report (NFL, NBA and NHL only).
+        :param team_id: MoneyLine teamId, e.g. "nfl-kansas-city-chiefs" or "nba-bos".
+        :return: Injured players with status, injury and expected return.
+        """
+        tz = self._tz(__user__)
+
+        def render(data: Any, meta: dict) -> str:
+            players = _as_list(data, "players")
+            if not players:
+                return f"No players currently on the injury report for {team_id}."
+            lines = [f"Injury report for {team_id}:"]
+            for p in players:
+                ret = f", return: {p['returnDate']}" if p.get("returnDate") else ""
+                upd = (
+                    f" (updated {_fmt_time(p.get('lastChangedAt'), tz)})"
+                    if p.get("lastChangedAt")
+                    else ""
+                )
+                lines.append(
+                    f"- {p.get('name')} ({p.get('position') or '?'}): {p.get('status')} - {p.get('injury') or 'n/a'}{ret}{upd}"
+                )
+            return "\n".join(lines)
+
+        return await self._simple(
+            "team injuries",
+            f"/v1/teams/{team_id.strip()}/injuries",
+            None,
+            __user__,
+            __event_emitter__,
+            render,
+        )
+
+    async def get_team_schedule(
+        self,
+        team_id: str,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get a team's schedule (past results and upcoming games).
+        :param team_id: MoneyLine teamId, e.g. "nba-bos".
+        :return: Games with dates, opponents and results.
+        """
+
+        async def body():
+            env, headers = await self._request(
+                "GET",
+                f"/v1/teams/{team_id.strip()}/schedule",
+                user=__user__,
+                emitter=__event_emitter__,
+            )
+            data, meta = env.get("data", env), env.get("meta") or {}
+            if (self.valves.response_format or "text").lower() == "json":
+                return self._json(data, meta), headers
+            events = _as_list(data, "events", "games", "schedule")
+            if events and isinstance(events[0], dict) and "eventId" in events[0]:
+                # Most relevant slice: last few results + next upcoming games.
+                tz = self._tz(__user__)
+                n = self.valves.max_items
+                done = [e for e in events if e.get("status") == "final"]
+                upcoming = [e for e in events if e.get("status") != "final"]
+                lines = [f"Schedule for {team_id}:"]
+                if done:
+                    lines.append("Recent results:")
+                    lines += [_fmt_event(e, tz) for e in done[-max(1, n // 2) :]]
+                if upcoming:
+                    lines.append("Upcoming / other:")
+                    lines += [_fmt_event(e, tz) for e in upcoming[: max(1, n - n // 2)]]
+                return "\n".join(lines), headers
+            return (
+                self._render_json(f"Schedule for {team_id} (JSON):")(data, meta),
+                headers,
+            )
+
+        return await self._run("team schedule", __event_emitter__, body)
+
+    async def get_team_stats(
+        self,
+        team_id: str,
+        season: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get aggregated season statistics for a team.
+        :param team_id: MoneyLine teamId, e.g. "nba-bos".
+        :param season: Optional season, e.g. "2025" or "2025-26". Omit for current.
+        :return: Team stats as compact JSON.
+        """
+        return await self._simple(
+            "team stats",
+            f"/v1/teams/{team_id.strip()}/stats",
+            {"season": season},
+            __user__,
+            __event_emitter__,
+            self._render_json(f"Team stats for {team_id} (JSON):"),
+        )
+
+    # ================================================================== PLAYERS
+
+    async def search_players(
+        self,
+        name: Optional[str] = None,
+        league: Optional[str] = None,
+        team_id: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Find players and their playerIds by name, league and/or team. Provide team_id when possible (cheaper and faster).
+        :param name: Case-insensitive name substring, e.g. "lebron" or "mahomes".
+        :param league: League ID to search in (nba, nfl, mlb, nhl, ncaa_football, ncaa_basketball, soccer_epl, soccer_mls, soccer_world_cup).
+        :param team_id: Optional MoneyLine teamId to restrict the search, e.g. "nba-lal".
+        :return: Matching players with playerId, team and position.
+        """
+
+        async def body():
+            lg = self._league(league)
+            if not (lg or team_id):
+                raise MoneylineError("Provide a league or team_id to search players.")
+            q = (name or "").strip().lower()
+            max_pages = (
+                1
+                if (team_id or not q)
+                else max(1, int(self.valves.max_player_search_pages))
+            )
+            found: List[dict] = []
+            headers: Dict[str, str] = {}
+            total_cost = 0
+            for page in range(1, max_pages + 1):
+                if max_pages > 1:
+                    await self._emit(
+                        __event_emitter__,
+                        f"MoneyLine: scanning players page {page}/{max_pages}...",
+                    )
+                env, headers = await self._request(
+                    "GET",
+                    "/v1/players",
+                    {"league": lg, "team": team_id, "limit": 100, "page": page},
+                    user=__user__,
+                    emitter=__event_emitter__,
+                )
+                try:
+                    total_cost += int(
+                        {k.lower(): v for k, v in headers.items()}.get(
+                            "x-credits-cost", 0
+                        )
+                    )
+                except ValueError:
+                    pass
+                batch = _as_list(env.get("data"), "players")
+                found += [
+                    p for p in batch if not q or q in str(p.get("name", "")).lower()
+                ]
+                meta = env.get("meta") or {}
+                if q and len(found) >= self.valves.max_items:
+                    break
+                if not meta.get("pages") or page >= int(meta["pages"]):
+                    break
+            if total_cost:
+                headers = dict(headers)
+                headers["x-credits-cost"] = str(total_cost)
+            if (self.valves.response_format or "text").lower() == "json":
+                return self._json(found[: self.valves.max_items]), headers
+            if not found:
+                hint = (
+                    " Tip: pass team_id (from search_teams) or use get_player_props(player=...)."
+                    if q
+                    else ""
+                )
+                return (
+                    f"No players found{' matching ' + repr(name) if q else ''}.{hint}",
+                    headers,
+                )
+            lines = [f"Players{' matching ' + repr(name) if q else ''}:"]
+            for p in found[: self.valves.max_items]:
+                team = p.get("teamAbbr") or p.get("teamName") or p.get("teamId") or ""
+                lines.append(
+                    f"- {p.get('name')} ({p.get('position') or '?'}, {team}) [{p.get('playerId')}]"
+                )
+            return "\n".join(lines), headers
+
+        return await self._run("searching players", __event_emitter__, body)
+
+    async def get_player_stats(
+        self,
+        player_id: str,
+        stat_type: str = "season",
+        season: Optional[str] = None,
+        date: Optional[str] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        event_id: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Get a player's season stats or game logs.
+        :param player_id: MoneyLine playerId, e.g. "nba-p-2544" (find it with search_players or get_team_roster).
+        :param stat_type: "season" for season summaries (default) or "game" for game logs.
+        :param season: Optional season, e.g. "2025" or "2025-26".
+        :param date: Game logs only: exact date YYYY-MM-DD (not with start/end).
+        :param start_date: Game logs only: range start YYYY-MM-DD.
+        :param end_date: Game logs only: range end YYYY-MM-DD.
+        :param event_id: Game logs only: one exact eventId.
+        :return: Player stats as compact JSON.
+        """
+        st = (stat_type or "season").lower()
+        if st not in ("season", "game"):
+            return "Error: stat_type must be 'season' or 'game'."
+        params: Dict[str, Any] = {"type": st, "season": season}
+        if st == "game":
+            params.update(
+                {"date": date, "from": start_date, "to": end_date, "eventId": event_id}
+            )
+        elif any([date, start_date, end_date, event_id]):
+            st = "game"
+            params.update(
+                {
+                    "type": "game",
+                    "date": date,
+                    "from": start_date,
+                    "to": end_date,
+                    "eventId": event_id,
+                }
+            )
+        return await self._simple(
+            "player stats",
+            f"/v1/players/{player_id.strip()}/stats",
+            params,
+            __user__,
+            __event_emitter__,
+            self._render_json(f"{st.title()} stats for {player_id} (JSON):"),
+        )
+
+    async def get_player_hit_rates(
+        self,
+        player_id: str,
+        market: str,
+        line: Optional[float] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        How often a player has cleared a prop line over his last 5/10/25 games and the season.
+        :param player_id: MoneyLine playerId, e.g. "nba-p-4065648".
+        :param market: Prop market key, e.g. player_points, player_rebounds, player_assists, player_pass_yds, player_anytime_td.
+        :param line: The prop line, e.g. 24.5. Omit for yes/no markets like anytime TD.
+        :return: Over/under hit rates per window.
+        """
+
+        def render(data: Any, meta: dict) -> str:
+            d = data if isinstance(data, dict) else {}
+            if d.get("hitRateSupported") is False:
+                return f"Hit rates unavailable for {d.get('market', market)}: {d.get('reason') or d.get('hitRateReason')}"
+            lines = [
+                f"Hit rates for {player_id} - {d.get('market', market)} {_fmt_point(d.get('line', line))}:"
+            ]
+            for w, v in (d.get("hitRates") or {}).items():
+                if isinstance(v, dict):
+                    lines.append(
+                        f"- {w}: over {v.get('hits')}/{v.get('games')} ({_fmt_pct(v.get('rate'))}), "
+                        f"under {v.get('underHits')}/{v.get('games')} ({_fmt_pct(v.get('underRate'))}), pushes {v.get('pushes', 0)}"
+                    )
+            return "\n".join(lines)
+
+        return await self._simple(
+            "player hit rates",
+            f"/v1/players/{player_id.strip()}/hit-rates",
+            {"market": _norm_market(market), "line": line if line is not None else 0},
+            __user__,
+            __event_emitter__,
+            render,
+        )
+
+    async def get_player_analysis(
+        self,
+        player_id: str,
+        market: str,
+        window: str = "l10",
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Integrated prop analysis for a player: current best line/odds, hit rates and recent game-by-game results vs the line.
+        :param player_id: MoneyLine playerId, e.g. "nba-p-4065648".
+        :param market: Prop market key, e.g. player_points, player_pass_yds, pitcher_strikeouts.
+        :param window: Chart window: l5, l10 (default), l25 or season.
+        :return: Best bet, hit rates and recent games.
+        """
+        tz = self._tz(__user__)
+
+        def render(data: Any, meta: dict) -> str:
+            d = data if isinstance(data, dict) else {}
+            p = d.get("player") or {}
+            bb = d.get("bestBet") or {}
+            ev = d.get("currentEvent") or {}
+            lines = [f"Analysis: {p.get('playerName', player_id)} - {market}"]
+            if ev:
+                lines.append(
+                    f"Next game: [{ev.get('eventId')}] {_fmt_time(ev.get('startTime'), tz)}"
+                )
+            if bb:
+                lines.append(
+                    f"Best line: {_fmt_point(bb.get('line'))} at {_fmt_odds(bb.get('odds'))} ({bb.get('bookmakerName')}, {bb.get('sourceType')})"
+                )
+            for w, v in (d.get("hitRates") or {}).items():
+                if isinstance(v, dict):
+                    lines.append(
+                        f"- {w}: {v.get('hits')}/{v.get('games')} over ({_fmt_pct(v.get('rate'))})"
+                    )
+            chart = d.get("chart") or {}
+            games = chart.get("games") or []
+            if games:
+                lines.append(f"Recent games vs line {_fmt_point(chart.get('line'))}:")
+                for g in games[-self.valves.max_items :]:
+                    lines.append(
+                        f"  {g.get('gameDateDisplay')} vs {g.get('opponentAbbr') or g.get('opponent')}: {g.get('value')} {'HIT' if g.get('hit') else 'miss'}"
+                    )
+            return "\n".join(lines)
+
+        return await self._simple(
+            "player analysis",
+            f"/v1/players/{player_id.strip()}/analysis",
+            {"market": _norm_market(market), "window": (window or "l10").lower()},
+            __user__,
+            __event_emitter__,
+            render,
+        )
+
+    async def get_trending_players(
+        self,
+        league: str,
+        market: str = "player_points",
+        sort_by: str = "l5",
+        direction: str = "over",
+        limit: Optional[int] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Players on the upcoming slate ranked by recent prop hit rate, with their best available line and odds.
+        :param league: League ID (nba, nfl, mlb, nhl, ...).
+        :param market: Prop market key, e.g. player_points, player_rebounds, player_pass_yds, batter_hits.
+        :param sort_by: Window to rank by: l5 (default), l10, l25, season.
+        :param direction: over (default) or under.
+        :param limit: Max players (1-50).
+        :return: Ranked players with hit rates and best odds.
+        """
+        try:
+            lg = self._league(league, required=True)
+        except MoneylineError as e:
+            return f"Error: {e}"
+
+        def render(data: Any, meta: dict) -> str:
+            rows = _as_list(data)
+            if not rows:
+                return f"No trending {market} players for {lg} right now."
+            lines = [
+                f"Trending {lg} {market} ({direction}, sorted by {sort_by}) {_page_note(meta, len(rows))}:"
+            ]
+            for r in rows[: self._limit(limit)]:
+                hr = r.get("hitRates") or {}
+                wins = " ".join(
+                    f"{w}:{v.get('hits')}/{v.get('games')}"
+                    for w, v in hr.items()
+                    if isinstance(v, dict)
+                )
+                lines.append(
+                    f"- {r.get('playerName')} ({r.get('teamAbbr')}) {r.get('direction', direction)} {_fmt_point(r.get('bestLine'))} "
+                    f"@ {_fmt_odds(r.get('bestOdds'))} {r.get('bookmakerName') or ''} | {wins} [{r.get('playerId')}, {r.get('eventId')}]"
+                )
+            return "\n".join(lines)
+
+        return await self._simple(
+            "trending players",
+            "/v1/players/trending",
+            {
+                "league": lg,
+                "market": _norm_market(market),
+                "sortBy": sort_by,
+                "direction": direction,
+                "limit": self._limit(limit),
+            },
+            __user__,
+            __event_emitter__,
+            render,
+        )
+
+    # ================================================================== ODDS
+
+    async def get_moneylines(
+        self,
+        league: str,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Quick view of upcoming games in a league with the best available moneyline for each side (free, no credits used).
+        :param league: League ID (nba, nfl, mlb, nhl, ncaa_football, ncaa_basketball, soccer_epl, soccer_mls, soccer_world_cup).
+        :return: Upcoming games with best home/away moneyline and the book offering it.
+        """
+        try:
+            lg = self._league(league, required=True)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        tz = self._tz(__user__)
+
+        async def body():
+            env, headers = await self._request(
+                "GET",
+                f"/public/leagues/{lg}/games",
+                user=__user__,
+                emitter=__event_emitter__,
+                require_key=False,
+            )
+            data = env.get("data", env)
+            if (self.valves.response_format or "text").lower() == "json":
+                return self._json(data), headers
+            games = _as_list(data, "games")
+            if not games:
+                return f"No upcoming {lg} games with moneylines right now.", headers
+            lines = [f"Best moneylines - upcoming {lg} games:"]
+            for g in games[: self.valves.max_items]:
+                a, h = g.get("away") or {}, g.get("home") or {}
+                lines.append(
+                    f"- [{g.get('eventId')}] {a.get('team')} {_fmt_odds(a.get('price'))} ({a.get('book')}) @ "
+                    f"{h.get('team')} {_fmt_odds(h.get('price'))} ({h.get('book')}) | {_fmt_time(g.get('startTime'), tz)} | {g.get('booksPricing', '?')} books"
+                )
+            if len(games) > self.valves.max_items:
+                lines.append(
+                    f"...{len(games) - self.valves.max_items} more games not shown."
+                )
+            return "\n".join(lines), headers
+
+        return await self._run(f"{lg} moneylines", __event_emitter__, body)
+
+    async def get_game_odds(
+        self,
+        event_id: str,
+        market: Optional[str] = None,
+        bookmaker: Optional[str] = None,
+        source_type: Optional[str] = None,
+        show_each_book: bool = False,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Odds for one game across all books: best price, no-vig fair odds and average for moneyline, spread, total (and first-half/props when available). Costs 3 credits.
+        :param event_id: MoneyLine eventId, e.g. "nba-ev-311286".
+        :param market: Optional market: moneyline, spread, total, h2h_h1, spreads_h1, totals_h1, or a prop key like player_points.
+        :param bookmaker: Optional book key(s), comma-separated, e.g. "draftkings,fanduel" (adds that book's prices).
+        :param source_type: Optional venue type: all (default), sportsbook, dfs, exchange.
+        :param show_each_book: true to also list every book's prices (longer output).
+        :return: Cross-book odds comparison.
+        """
+
+        async def body():
+            env, headers = await self._request(
+                "GET",
+                f"/v1/events/{event_id.strip()}/odds",
+                {
+                    "market": _norm_market(market),
+                    "bookmaker": bookmaker,
+                    "sourceType": _norm_source(source_type),
+                },
+                user=__user__,
+                emitter=__event_emitter__,
+            )
+            data = env.get("data", env) or {}
+            if (self.valves.response_format or "text").lower() == "json":
+                return self._json(data, env.get("meta")), headers
+            if isinstance(data, list):
+                data = data[0] if data else {}
+            title = _matchup(data) or event_id
+            lines = [
+                f"Odds for {title} [{event_id}] (best = best price at any sportsbook/exchange, fair = no-vig):"
+            ]
+            summary = data.get("summary") or {}
+            want = _norm_market(market)
+            for mkt, rows in summary.items():
+                if want and mkt != want:
+                    continue
+                lines.append(f"{mkt}:")
+                for r in (rows or [])[: self.valves.max_items * 2]:
+                    who = " ".join(
+                        x
+                        for x in [
+                            r.get("description"),
+                            r.get("name"),
+                            _fmt_point(
+                                r.get("point"), signed=(mkt.startswith("spread"))
+                            ),
+                        ]
+                        if x
+                    )
+                    best_book = (r.get("bestSportsbook") or {}).get("bookmakerId")
+                    if r.get("bestExchange") and (
+                        r["bestExchange"].get("price") or -1e9
+                    ) >= ((r.get("bestSportsbook") or {}).get("price") or -1e9):
+                        best_book = r["bestExchange"].get("bookmakerId")
+                    lines.append(
+                        f"  {who}: best {_fmt_odds(r.get('bestOdds'))}{' (' + best_book + ')' if best_book else ''}"
+                        f" | fair {_fmt_odds(r.get('fairOdds'))} | avg {_fmt_odds(r.get('avgOdds'))}"
+                    )
+            if not summary:
+                lines.append(
+                    "No fresh consensus summary (prices may be stale or the game may have started)."
+                )
+            if show_each_book or bookmaker:
+                for b in (data.get("bookmakers") or [])[: self.valves.max_items]:
+                    parts = []
+                    for m in b.get("markets") or []:
+                        if want and m.get("marketType") != want:
+                            continue
+                        outs = ", ".join(
+                            f"{o.get('description', '')} {o.get('name')} {_fmt_point(o.get('point'))} {_fmt_odds(o.get('price'))}".replace(
+                                "  ", " "
+                            ).strip()
+                            for o in (m.get("outcomes") or [])[:6]
+                        )
+                        stale = " (stale)" if m.get("isStale") else ""
+                        parts.append(f"{m.get('marketType')}{stale}: {outs}")
+                    if parts:
+                        lines.append(
+                            f"- {b.get('bookmakerName') or b.get('bookmakerId')} [{b.get('sourceType', '')}]: "
+                            + " | ".join(parts[:4])
+                        )
+            return "\n".join(lines), headers
+
+        return await self._run("game odds", __event_emitter__, body)
+
+    async def get_league_odds(
+        self,
+        league: str,
+        market: str = "moneyline",
+        bookmaker: Optional[str] = None,
+        source_type: str = "sportsbook",
+        limit: Optional[int] = None,
+        page: int = 1,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Odds for every upcoming game in a league for one market, summarised to the best price per side. Costs 6 credits; prefer get_moneylines for a free moneyline overview.
+        :param league: League ID (nba, nfl, mlb, nhl, ncaa_football, ncaa_basketball, soccer_epl, soccer_mls, soccer_world_cup).
+        :param market: moneyline (default), spread, total, or a prop key like player_points.
+        :param bookmaker: Optional book key(s), comma-separated, e.g. "draftkings" to see one book's lines.
+        :param source_type: sportsbook (default), exchange, dfs or all.
+        :param limit: Max games (1-50).
+        :param page: Page number.
+        :return: Per-game best line for each outcome.
+        """
+        try:
+            lg = self._league(league, required=True)
+            mkt = _norm_market(market) or "moneyline"
+            src = _norm_source(source_type)
+        except MoneylineError as e:
+            return f"Error: {e}"
+
+        async def body():
+            env, headers = await self._request(
+                "GET",
+                "/v1/odds",
+                {
+                    "league": lg,
+                    "market": mkt,
+                    "bookmaker": bookmaker,
+                    "sourceType": src,
+                    "limit": self._limit(limit),
+                    "page": page,
+                },
+                user=__user__,
+                emitter=__event_emitter__,
+            )
+            data, meta = env.get("data", env), env.get("meta") or {}
+            if (self.valves.response_format or "text").lower() == "json":
+                return self._json(data, meta), headers
+            events = _as_list(data)
+            if not events:
+                return f"No {mkt} odds for {lg} right now.", headers
+            tz = self._tz(__user__)
+            lines = [
+                f"{lg} {mkt} odds - best fresh price per outcome {_page_note(meta, len(events))}:"
+            ]
+            for ev in events[: self._limit(limit)]:
+                best: Dict[Tuple[str, str], Tuple[float, str]] = {}
+                nbooks = 0
+                for b in ev.get("bookmakers") or []:
+                    counted = False
+                    for m in b.get("markets") or []:
+                        if m.get("marketType") != mkt or m.get("isStale"):
+                            continue
+                        for o in m.get("outcomes") or []:
+                            price = o.get("price")
+                            if price is None or o.get("isPlaceholder"):
+                                continue
+                            k = (
+                                f"{o.get('description', '')} {o.get('name', '')}".strip(),
+                                _fmt_point(o.get("point"), signed=(mkt == "spread")),
+                            )
+                            if k not in best or float(price) > best[k][0]:
+                                best[k] = (
+                                    float(price),
+                                    b.get("bookmakerName")
+                                    or b.get("bookmakerId")
+                                    or "?",
+                                )
+                            counted = True
+                    nbooks += 1 if counted else 0
+                when = (
+                    f" | {_fmt_time(ev.get('startTime') or ev.get('commenceTime'), tz)}"
+                    if (ev.get("startTime") or ev.get("commenceTime"))
+                    else ""
+                )
+                head = f"- [{ev.get('eventId')}] {_matchup(ev)}{when} ({nbooks} books)"
+                outs = "; ".join(
+                    f"{n} {p} {_fmt_odds(v[0])} ({v[1]})".replace("  ", " ")
+                    for (n, p), v in list(best.items())[:8]
+                )
+                lines.append(f"{head}: {outs or 'no fresh prices'}")
+            return "\n".join(lines), headers
+
+        return await self._run(f"{lg} odds", __event_emitter__, body)
+
+    async def get_best_lines(
+        self,
+        league: Optional[str] = None,
+        event_id: Optional[str] = None,
+        market: Optional[str] = None,
+        bookmaker: Optional[str] = None,
+        limit: Optional[int] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Best available price for each outcome (line shopping) across sportsbooks and exchanges, for a league or a single game.
+        :param league: Optional league ID (ignored when event_id is given).
+        :param event_id: Optional MoneyLine eventId for one game.
+        :param market: Optional market: moneyline, spread, total, or a prop key like player_points.
+        :param bookmaker: Optional: restrict to these book key(s), comma-separated, e.g. "fanduel,draftkings".
+        :param limit: Max games (1-50).
+        :return: Best price and book per outcome.
+        """
+        try:
+            lg = None if event_id else self._league(league)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        path = (
+            f"/v1/events/{event_id.strip()}/best-bets" if event_id else "/v1/best-bets"
+        )
+        params = {"market": _norm_market(market), "bookmaker": bookmaker}
+        if not event_id:
+            params.update({"league": lg, "limit": self._limit(limit)})
+        tz = self._tz(__user__)
+
+        def render(data: Any, meta: dict) -> str:
+            events = (
+                data
+                if isinstance(data, list)
+                else ([data] if isinstance(data, dict) and data else [])
+            )
+            if not events:
+                return "No best lines available (only fresh pregame prices count)."
+            lines = [f"Best available lines {_page_note(meta, len(events))}:"]
+            budget = self.valves.max_items * 3
+            for ev in events[: self._limit(limit)]:
+                when = (
+                    f" {_fmt_time(ev['startTime'], tz)}" if ev.get("startTime") else ""
+                )
+                lines.append(f"[{ev.get('eventId')}] {_matchup(ev)}{when}".rstrip())
+                for m in ev.get("markets") or []:
+                    for o in m.get("outcomes") or []:
+                        if budget <= 0:
+                            break
+                        budget -= 1
+                        who = " ".join(
+                            x
+                            for x in [
+                                o.get("description"),
+                                o.get("name"),
+                                _fmt_point(
+                                    o.get("point"),
+                                    signed=(m.get("marketType") == "spread"),
+                                ),
+                            ]
+                            if x
+                        )
+                        lines.append(
+                            f"  {m.get('marketType')}: {who} {_fmt_odds(o.get('bestOdds'))} @ {o.get('bookmakerName') or o.get('bookmakerId')}"
+                        )
+            if budget <= 0:
+                lines.append(
+                    "...more outcomes not shown (filter by market or event_id)."
+                )
+            return "\n".join(lines)
+
+        return await self._simple(
+            "best lines", path, params, __user__, __event_emitter__, render
+        )
+
+    async def get_player_props(
+        self,
+        league: Optional[str] = None,
+        player: Optional[str] = None,
+        market: Optional[str] = None,
+        event_id: Optional[str] = None,
+        bookmaker: Optional[str] = None,
+        source_type: Optional[str] = None,
+        include_alternates: bool = False,
+        limit: Optional[int] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Player prop lines (points, yards, strikeouts, goals...) from sportsbooks, DFS (PrizePicks, Underdog...) and exchanges, with the best over/under price. Costs 8 credits (4 with event_id).
+        :param league: Optional league ID (nba, nfl, mlb, nhl, ...). Ignored when event_id is given.
+        :param player: Optional case-insensitive player-name substring, e.g. "tatum".
+        :param market: Optional prop market key, e.g. player_points, player_rebounds, player_pass_yds, player_anytime_td, pitcher_strikeouts.
+        :param event_id: Optional MoneyLine eventId for one game.
+        :param bookmaker: Optional book key(s), comma-separated, e.g. "prizepicks,draftkings".
+        :param source_type: Optional: all (default), sportsbook, dfs, exchange.
+        :param include_alternates: true to include alternate-line ladders (much longer).
+        :param limit: Max games (1-50).
+        :return: Player prop lines with best prices.
+        """
+        try:
+            lg = None if event_id else self._league(league)
+            src = _norm_source(source_type)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        path = (
+            f"/v1/events/{event_id.strip()}/player-props"
+            if event_id
+            else "/v1/player-props"
+        )
+        params = {
+            "market": _norm_market(market),
+            "player": player,
+            "bookmaker": bookmaker,
+            "sourceType": src,
+        }
+        if not event_id:
+            params.update({"league": lg, "limit": self._limit(limit)})
+        tz = self._tz(__user__)
+
+        def render(data: Any, meta: dict) -> str:
+            events = (
+                data
+                if isinstance(data, list)
+                else ([data] if isinstance(data, dict) and data else [])
+            )
+            budget = self.valves.max_items * 2
+            lines = [f"Player props {_page_note(meta, len(events))}:"]
+            for ev in events:
+                players = ev.get("players") or []
+                if not players:
+                    continue
+                lines.append(
+                    f"[{ev.get('eventId')}] {_matchup(ev)} {_fmt_time(ev.get('startTime'), tz)}"
+                )
+                for p in players:
+                    avail = p.get("availability")
+                    tag = (
+                        f" ({avail})"
+                        if avail and avail not in ("active", "unknown")
+                        else ""
+                    )
+                    for m in p.get("markets") or []:
+                        if m.get("isAlternate") and not include_alternates:
+                            continue
+                        for ln in m.get("lines") or []:
+                            if (
+                                not include_alternates
+                                and m.get("mainPoint") is not None
+                                and ln.get("point") != m.get("mainPoint")
+                            ):
+                                continue
+                            if budget <= 0:
+                                break
+                            budget -= 1
+                            offers = ln.get("offers") or []
+                            # Best bettable price per side: API-flagged isBest wins, else max non-DFS priceable price.
+                            sides: Dict[str, Tuple[float, str, bool]] = {}
+                            for o in offers:
+                                sel = str(o.get("selection") or o.get("side") or "?")
+                                pr = o.get("price")
+                                if (
+                                    pr is None
+                                    or o.get("sourceType") == "dfs"
+                                    or o.get("isPriceable") is False
+                                ):
+                                    continue
+                                cand = (
+                                    float(pr),
+                                    o.get("bookmakerName")
+                                    or o.get("bookmakerId")
+                                    or "?",
+                                    bool(o.get("isBest")),
+                                )
+                                cur = sides.get(sel)
+                                if (
+                                    cur is None
+                                    or (cand[2] and not cur[2])
+                                    or (cand[2] == cur[2] and cand[0] > cur[0])
+                                ):
+                                    sides[sel] = cand
+                            dfs = sorted(
+                                {
+                                    o.get("bookmakerName") or o.get("bookmakerId")
+                                    for o in offers
+                                    if o.get("sourceType") == "dfs"
+                                }
+                                - {None}
+                            )
+                            best = (
+                                ", ".join(
+                                    f"{s} {_fmt_odds(v[0])} ({v[1]})"
+                                    for s, v in sides.items()
+                                )
+                                or "no bettable price"
+                            )
+                            fair = ""
+                            summ = ln.get("summary") or {}
+                            if (
+                                isinstance(summ, dict)
+                                and summ.get("over", {}).get("fairOdds") is not None
+                            ):
+                                fair = f" | fair O {_fmt_odds(summ['over'].get('fairOdds'))}"
+                            dfs_txt = f" | DFS: {', '.join(dfs[:4])}" if dfs else ""
+                            lines.append(
+                                f"  {p.get('playerName')} ({p.get('teamAbbr') or ''}){tag} {m.get('marketName') or m.get('marketType')} "
+                                f"{_fmt_point(ln.get('point'))}: {best}{fair} | {len(offers)} offers{dfs_txt} [{p.get('playerId')}]"
+                            )
+            if len(lines) == 1:
+                return "No player props found for those filters."
+            if budget <= 0:
+                lines.append(
+                    "...more props not shown (filter by player, market or event_id)."
+                )
+            return "\n".join(lines)
+
+        return await self._simple(
+            "player props", path, params, __user__, __event_emitter__, render
+        )
+
+    async def get_line_movement(
+        self,
+        event_id: str,
+        market: Optional[str] = None,
+        player_id: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        How a game's (or a player's prop) consensus line moved from the opening snapshot to now.
+        :param event_id: MoneyLine eventId, e.g. "nba-ev-311286". History is kept until 48-72h after start.
+        :param market: Optional market filter: moneyline, spread, total, player_points...
+        :param player_id: Optional playerId to show only that player's prop movement.
+        :return: Open vs current average/fair price per outcome.
+        """
+
+        def render(data: Any, meta: dict) -> str:
+            snaps = _as_list(data, "snapshots")
+            if not snaps:
+                return f"No odds history captured for {event_id} yet."
+            first, last = snaps[0], snaps[-1]
+            key = lambda r: (
+                r.get("marketType"),
+                r.get("player") or "",
+                r.get("outcome"),
+                r.get("point"),
+            )
+            opened = {key(r): r for r in first.get("markets") or []}
+            lines = [
+                f"Line movement for {event_id}: {len(snaps)} snapshots, opened {first.get('snapshotAt')} -> latest {last.get('snapshotAt')}"
+            ]
+            for r in (last.get("markets") or [])[: self.valves.max_items * 2]:
+                o = opened.get(key(r), {})
+                who = " ".join(
+                    x
+                    for x in [
+                        r.get("player"),
+                        r.get("outcome"),
+                        _fmt_point(r.get("point")),
+                    ]
+                    if x
+                )
+                lines.append(
+                    f"- {r.get('marketType')} {who}: avg {_fmt_odds(o.get('avgPrice'))} -> {_fmt_odds(r.get('avgPrice'))}, "
+                    f"fair {_fmt_odds(o.get('fairOdds'))} -> {_fmt_odds(r.get('fairOdds'))}, best now {_fmt_odds(r.get('bestPrice'))} ({r.get('bestBook')}), {r.get('bookCount')} books"
+                )
+            return "\n".join(lines)
+
+        return await self._simple(
+            "line movement",
+            f"/v1/events/{event_id.strip()}/odds-history",
+            {"market": _norm_market(market), "playerId": player_id, "limit": 2000},
+            __user__,
+            __event_emitter__,
+            render,
+        )
+
+    # ================================================================== EDGES
+
+    async def get_betting_edges(
+        self,
+        edge_type: str = "ev",
+        league: Optional[str] = None,
+        event_id: Optional[str] = None,
+        market: Optional[str] = None,
+        source_type: Optional[str] = None,
+        min_edge: Optional[float] = None,
+        min_profit: Optional[float] = None,
+        limit: Optional[int] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Find betting edges vs the no-vig market: positive expected value (+EV), value bets, or arbitrage. Pregame only.
+        :param edge_type: "ev" (default, positive expected value), "value" (price beats fair probability) or "arbitrage" (guaranteed profit across books).
+        :param league: Optional league ID (nba, nfl, mlb, nhl, ...).
+        :param event_id: Optional MoneyLine eventId to get all edges for one game.
+        :param market: Optional market filter: moneyline, spread, total, player_points...
+        :param source_type: Optional: all (default), sportsbook, exchange.
+        :param min_edge: Value bets only: minimum edge in percentage points, e.g. 3.
+        :param min_profit: Arbitrage only: minimum guaranteed profit %, e.g. 1.
+        :param limit: Max rows (1-50).
+        :return: Ranked edges with book, odds, fair odds and edge/EV/profit %.
+        """
+        et = (edge_type or "ev").strip().lower().replace("+", "").replace(" ", "_")
+        et = {
+            "arb": "arbitrage",
+            "arbs": "arbitrage",
+            "positive_ev": "ev",
+            "expected_value": "ev",
+            "value_bets": "value",
+        }.get(et, et)
+        if et not in ("ev", "value", "arbitrage"):
+            return "Error: edge_type must be 'ev', 'value' or 'arbitrage'."
+        try:
+            lg = self._league(league)
+            src = _norm_source(source_type)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        tz = self._tz(__user__)
+        if event_id:
+            path, params = f"/v1/events/{event_id.strip()}/edge", {
+                "market": _norm_market(market),
+                "sourceType": src,
+            }
+        else:
+            path = f"/v1/edge/{et}"
+            params = {
+                "league": lg,
+                "market": _norm_market(market),
+                "sourceType": src,
+                "limit": self._limit(limit),
+            }
+            if et == "value":
+                params["minEdge"] = min_edge
+            if et == "arbitrage":
+                params["minProfit"] = min_profit
+            if et in ("ev", "value"):
+                params["group"] = "bet"
+
+        def fmt_edge(e: dict) -> str:
+            typ = e.get("type", et)
+            who = " ".join(
+                x
+                for x in [
+                    e.get("description") or e.get("player"),
+                    e.get("outcome") or e.get("team"),
+                    _fmt_point(e.get("point")),
+                ]
+                if x
+            )
+            when = _fmt_time(e.get("startTime"), tz) if e.get("startTime") else ""
+            ev_id = e.get("eventId", "")
+            if typ == "arbitrage":
+                a = e.get("arbitrage") or {}
+                legs = "; ".join(
+                    f"{b.get('outcome')} {_fmt_point(b.get('point'))} {_fmt_odds(b.get('odds'))} @ {b.get('bookmaker')} stake ${b.get('stake')}".replace(
+                        "  ", " "
+                    )
+                    for b in a.get("books") or []
+                )
+                return f"- ARB {_fmt_pct(a.get('profitPct'), True)} profit | {e.get('market')} | {legs} (total ${a.get('totalStake')}) | {when} [{ev_id}]"
+            b = e.get("evBet") or e.get("valueBet") or {}
+            metric = (
+                f"EV {_fmt_pct(b.get('evPct'), True)}"
+                if typ == "ev" and b.get("evPct") is not None
+                else f"edge {_fmt_pct(b.get('edgePct'), True)}"
+            )
+            others = e.get("otherBooks") or []
+            also = f" | also at {len(others)} other book(s)" if others else ""
+            return (
+                f"- {metric} [{e.get('tier', '')}] {e.get('market')}: {who} {_fmt_odds(b.get('odds'))} @ {b.get('bookmaker')} "
+                f"(fair {_fmt_odds(b.get('fairOdds'))}, win prob {_fmt_pct(b.get('fairProb'))}, stake {e.get('stakePct', '?')}% bankroll){also} | {when} [{ev_id}]"
+            )
+
+        def render(data: Any, meta: dict) -> str:
+            rows: List[dict] = []
+            for item in (
+                data
+                if isinstance(data, list)
+                else ([data] if isinstance(data, dict) else [])
+            ):
+                if isinstance(item, dict) and isinstance(item.get("edges"), list):
+                    for e in item["edges"]:
+                        if isinstance(e, dict):
+                            e.setdefault("eventId", item.get("eventId"))
+                            rows.append(e)
+                elif isinstance(item, dict):
+                    rows.append(item)
+            if event_id:
+                rows = [r for r in rows if r.get("type") == et] or rows
+            if not rows:
+                return f"No {et} edges found right now (edges are pregame-only and need fresh prices)."
+            lines = [
+                f"{et.upper()} edges {_page_note(meta, min(len(rows), self._limit(limit)))}:"
+            ]
+            lines += [fmt_edge(r) for r in rows[: self._limit(limit)]]
+            lines.append(
+                "Note: edges are model estimates vs the no-vig consensus, not guarantees. Verify prices at the book."
+            )
+            return "\n".join(lines)
+
+        return await self._simple(
+            f"{et} edges", path, params, __user__, __event_emitter__, render
+        )
+
+    # ================================================================== REFERENCE
+
+    async def list_bookmakers(
+        self,
+        source_type: Optional[str] = None,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        List tracked sportsbooks, DFS pick'em apps and exchanges with their bookmaker keys (used by the bookmaker filters).
+        :param source_type: Optional: all (default), sportsbook, dfs, exchange.
+        :return: Bookmakers with keys, type and fee model.
+        """
+        try:
+            src = _norm_source(source_type)
+        except MoneylineError as e:
+            return f"Error: {e}"
+
+        def render(data: Any, meta: dict) -> str:
+            books = _as_list(data)
+            lines = [f"Bookmakers ({len(books)}):"]
+            for b in books:
+                fee = (b.get("feeModel") or {}).get("type")
+                fee_txt = f", fee: {fee}" if fee and fee != "none" else ""
+                lines.append(
+                    f"- {b.get('name')} [{b.get('bookmakerId')}] {b.get('venueKind') or b.get('sourceType')}{fee_txt}"
+                )
+            return "\n".join(lines)
+
+        return await self._simple(
+            "bookmakers",
+            "/v1/odds/bookmakers",
+            {"sourceType": src},
+            __user__,
+            __event_emitter__,
+            render,
+        )
+
+    async def list_markets(
+        self,
+        league: Optional[str] = None,
+        props_only: bool = True,
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        List valid market keys (e.g. player_points, player_pass_yds, moneyline, spread) for a league, to use with props/odds/hit-rate tools.
+        :param league: Optional league ID (strongly recommended to keep output short).
+        :param props_only: true (default) = player-prop markets only; false = full market registry incl. game markets.
+        :return: Market keys and names.
+        """
+        try:
+            lg = self._league(league)
+        except MoneylineError as e:
+            return f"Error: {e}"
+        path = "/v1/player-props/markets" if props_only else "/v1/markets"
+
+        def render(data: Any, meta: dict) -> str:
+            items = _as_list(data, "markets")
+            lines = ["Markets:"]
+            if items and isinstance(items[0], dict) and "markets" in items[0]:
+                for grp in items:
+                    keys = ", ".join(
+                        f"{m.get('marketType')}"
+                        for m in grp.get("markets") or []
+                        if not m.get("isAlternate")
+                    )
+                    lines.append(f"- {grp.get('leagueId')}: {keys}")
+            else:
+                by_league: Dict[str, List[str]] = {}
+                for m in items:
+                    if m.get("isAlternate"):
+                        continue
+                    hr = "" if m.get("hitRateSupported", True) else "*"
+                    by_league.setdefault(m.get("leagueId", "?"), []).append(
+                        f"{m.get('key')}{hr}"
+                    )
+                for k, v in by_league.items():
+                    lines.append(f"- {k}: {', '.join(v)}")
+                lines.append("(* = hit rates not supported)")
+            return "\n".join(lines)
+
+        return await self._simple(
+            "markets", path, {"league": lg}, __user__, __event_emitter__, render
+        )
+
+    # ================================================================== MONEYLINE AI
+
+    async def ask_moneyline_ai(
+        self,
+        question: str,
+        league: Optional[str] = None,
+        bookmakers: Optional[str] = None,
+        context: Optional[str] = None,
+        scope: str = "small",
+        __user__: Optional[dict] = None,
+        __event_emitter__: EventEmitter = None,
+    ) -> str:
+        """
+        Ask MoneyLine's own betting AI a natural-language question grounded in live MoneyLine data, e.g. "best NBA bet tonight", "build a 3-leg parlay on FanDuel", "how has the Knicks line moved", "any arbitrage right now?". Costs ~17-113 credits per call - prefer the specific data tools for simple lookups.
+        :param question: The betting question in plain English.
+        :param league: Optional league ID filter (nba, nfl, ...). Usually omit - the AI infers it.
+        :param bookmakers: Optional comma-separated book keys to restrict picks, e.g. "fanduel,draftkings".
+        :param context: Optional workflow: best_bets, ev_bets, arbitrage, event_best_available_bet, parlay, line_movement, line_shopping, trends. Usually omit.
+        :param scope: small (default, cheapest), medium or large.
+        :return: MoneyLine AI answer with headline and primary pick.
+        """
+        if not self.valves.enable_ai_chat:
+            return "Error: MoneyLine AI chat is disabled by the admin (enable_ai_chat valve)."
+        if not (question or "").strip():
+            return "Error: question is required."
+
+        async def body():
+            filters: Dict[str, Any] = {}
+            lg = self._league(league) if league else None
+            if lg:
+                filters["league"] = lg
+            if bookmakers:
+                filters["bookmakers"] = [
+                    b.strip() for b in bookmakers.split(",") if b.strip()
+                ]
+            payload: Dict[str, Any] = {
+                "messages": [{"role": "user", "content": question.strip()}],
+                "scope": (scope or "small").lower(),
+                "responseFormat": "natural",
+                "stream": False,
+            }
+            if context:
+                payload["context"] = context.strip().lower()
+            if filters:
+                payload["filters"] = filters
+            env, headers = await self._request(
+                "POST",
+                "/v1/ai/chat",
+                json_body=payload,
+                user=__user__,
+                emitter=__event_emitter__,
+            )
+            data = env.get("data") or {}
+            if (self.valves.response_format or "text").lower() == "json":
+                return (
+                    self._json(
+                        {k: data.get(k) for k in ("answer", "presentation", "context")},
+                        env.get("meta"),
+                    ),
+                    headers,
+                )
+            pres = data.get("presentation") or {}
+            pick = pres.get("primaryPick") or {}
+            lines = []
+            if pres.get("headline"):
+                lines.append(f"**{pres['headline']}**")
+            lines.append(data.get("answer") or pres.get("summary") or "(no answer)")
+            if pick:
+                ev = pick.get("event") or {}
+                lines.append(
+                    "Primary pick: "
+                    + " | ".join(
+                        str(x)
+                        for x in [
+                            pick.get("selection"),
+                            pick.get("oddsDisplay") or _fmt_odds(pick.get("odds")),
+                            pick.get("bookmakerName") or pick.get("bookmaker"),
+                            ev.get("matchup"),
+                        ]
+                        if x
+                    )
+                )
+            if pres.get("confidence"):
+                lines.append(f"Confidence: {pres['confidence']}")
+            usage = (env.get("meta") or {}).get("creditUsage") or {}
+            if usage.get("total") and not {k.lower() for k in headers}.intersection(
+                {"x-credits-cost"}
+            ):
+                headers = dict(headers)
+                headers["x-credits-cost"] = str(usage["total"])
+            return "\n".join(lines), headers
+
+        return await self._run("asking MoneyLine AI", __event_emitter__, body)
+
+    # ================================================================== DIAGNOSTICS
+
+    async def check_moneyline_connection(
+        self, __user__: Optional[dict] = None, __event_emitter__: EventEmitter = None
+    ) -> str:
+        """
+        Check that the MoneyLine API is reachable and the configured API key works.
+        :return: Health and authentication status.
+        """
+
+        async def body():
+            out = []
+            try:
+                env, _ = await self._request(
+                    "GET",
+                    "/health",
+                    user=__user__,
+                    emitter=__event_emitter__,
+                    require_key=False,
+                )
+                out.append(
+                    f"API health: {env.get('status', 'ok')} ({env.get('timestamp', '')})".strip()
+                )
+            except MoneylineError as e:
+                out.append(f"API health check failed: {e}")
+            if not self._api_key(__user__):
+                out.append("API key: NOT configured - set the api_key valve.")
+                return "\n".join(out), {}
+            env, headers = await self._request(
+                "GET", "/v1/sports", user=__user__, emitter=__event_emitter__
+            )
+            h = {k.lower(): v for k, v in headers.items()}
+            rl = (
+                f", rate limit {h['x-ratelimit-remaining']}/{h['x-ratelimit-limit']} left this minute"
+                if h.get("x-ratelimit-limit")
+                else ""
+            )
+            out.append(f"API key: valid{rl}.")
+            return "\n".join(out), headers
+
+        return await self._run("checking connection", __event_emitter__, body)

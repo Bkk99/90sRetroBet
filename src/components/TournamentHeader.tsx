@@ -1,5 +1,6 @@
 import React from 'react';
 import { Bell, Trophy, Shield } from 'lucide-react';
+import { LeagueLogo } from './TeamLogo';
 
 export interface TournamentTheme {
   bgGradient: string;
@@ -127,13 +128,7 @@ export const TournamentHeader: React.FC<TournamentHeaderProps> = ({
       </div>
 
       <div className="flex items-center gap-3 relative z-10">
-        {leagueLogo ? (
-          <img src={leagueLogo} alt={leagueName} referrerPolicy="no-referrer" className="w-6 h-6 object-contain filter drop-shadow-md" />
-        ) : (
-          <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center text-xs">
-            🏆
-          </div>
-        )}
+        <LeagueLogo src={leagueLogo} name={leagueName} className="w-6 h-6 shrink-0" />
         <div>
           <div className="flex items-center gap-2">
             <span className="league-name text-xs font-black uppercase tracking-wider text-white">
@@ -153,7 +148,7 @@ export const TournamentHeader: React.FC<TournamentHeaderProps> = ({
             e.stopPropagation();
             onToggleFollow();
           }}
-          className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-bold transition-all shadow-xs ${
+          className={`relative z-10 flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-bold transition-all shadow-xs whitespace-nowrap shrink-0 ${
             isFollowed 
               ? 'bg-amber-400 text-slate-950 font-black ring-2 ring-amber-300' 
               : 'bg-white/15 hover:bg-white/25 text-white border border-white/20'
@@ -163,7 +158,7 @@ export const TournamentHeader: React.FC<TournamentHeaderProps> = ({
           <Bell size={12} fill={isFollowed ? 'currentColor' : 'none'} />
           <span>
             {isFollowed 
-              ? (lang === 'th' ? '✓ ติดตามเตะสดแล้ว' : '✓ Following') 
+              ? (lang === 'th' ? '✓ ติดตามเตะสด' : '✓ Following') 
               : (lang === 'th' ? 'ติดตามเตะสด' : 'Follow')}
           </span>
         </button>

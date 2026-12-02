@@ -2,10 +2,10 @@ import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, BarChart3, Sparkles, Swords, Target, Activity, Flag, 
-  TrendingUp, Award, CheckCircle2, Shield
+  TrendingUp, Award, CheckCircle2, Shield, FileText, Printer
 } from 'lucide-react';
 import { getMatchPossessionStats } from './MatchPossessionMiniChart';
-import { getFootballLogoUrl } from '../services/footballLogos';
+import { TeamLogo } from './TeamLogo';
 
 interface MatchStatsAndTipModalProps {
   isOpen: boolean;
@@ -13,6 +13,7 @@ interface MatchStatsAndTipModalProps {
   match: any | null;
   lang?: 'th' | 'en';
   onOpenH2H?: (home: string, away: string) => void;
+  onExportPdf?: (match: any) => void;
 }
 
 export function MatchStatsAndTipModal({
@@ -20,13 +21,12 @@ export function MatchStatsAndTipModal({
   onClose,
   match,
   lang = 'th',
-  onOpenH2H
+  onOpenH2H,
+  onExportPdf
 }: MatchStatsAndTipModalProps) {
   if (!isOpen || !match) return null;
 
   const stats = getMatchPossessionStats(match);
-  const homeLogo = getFootballLogoUrl(match.home, match.homeLogo);
-  const awayLogo = getFootballLogoUrl(match.away, match.awayLogo);
   const isLive = match.isLive;
 
   const winProbability = match.prediction?.match(/\d+%/)?.[0] || '88%';
@@ -70,6 +70,17 @@ export function MatchStatsAndTipModal({
           </div>
 
           <div className="flex items-center gap-2">
+            {onExportPdf && (
+              <button
+                type="button"
+                onClick={() => onExportPdf(match)}
+                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition-all hover:scale-105"
+                title={lang === 'th' ? 'พิมพ์รายงาน PDF สถิติและ H2H' : 'Generate Printable PDF Report'}
+              >
+                <FileText size={13} />
+                <span>{lang === 'th' ? 'พิมพ์รายงาน PDF' : 'PDF Report'}</span>
+              </button>
+            )}
             {onOpenH2H && (
               <button
                 type="button"
@@ -122,19 +133,17 @@ export function MatchStatsAndTipModal({
           <div className="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-4 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
             {/* Home Team */}
             <div className="flex flex-col items-center flex-1 text-center">
-              {homeLogo ? (
-                <img src={homeLogo} alt={match.home} className="w-12 h-12 object-contain mb-1.5" />
-              ) : (
-                <div className="w-12 h-12 rounded-full bg-blue-500/10 flex items-center justify-center font-black text-blue-600 mb-1.5">
-                  {match.home.substring(0, 2)}
-                </div>
-              )}
-              <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+              <TeamLogo name={match.home} fallbackUrl={match.homeLogo} className="w-12 h-12 mb-1.5" />
+              <span className={`text-xs sm:text-sm font-black ${match.isHomeFavorite ? 'text-red-600 dark:text-red-400' : 'text-sky-500 dark:text-sky-300'}`}>
                 {match.home}
               </span>
-              {match.isHomeFavorite && (
-                <span className="text-[10px] font-black text-red-500 mt-0.5">
+              {match.isHomeFavorite ? (
+                <span className="text-[10px] font-black text-red-600 dark:text-red-400 mt-0.5">
                   {lang === 'th' ? '★ ทีมต่อ' : '★ Favorite'}
+                </span>
+              ) : (
+                <span className="text-[10px] font-bold text-sky-500 dark:text-sky-300 mt-0.5">
+                  {lang === 'th' ? 'ทีมรอง' : 'Underdog'}
                 </span>
               )}
             </div>
@@ -157,19 +166,17 @@ export function MatchStatsAndTipModal({
 
             {/* Away Team */}
             <div className="flex flex-col items-center flex-1 text-center">
-              {awayLogo ? (
-                <img src={awayLogo} alt={match.away} className="w-12 h-12 object-contain mb-1.5" />
-              ) : (
-                <div className="w-12 h-12 rounded-full bg-amber-500/10 flex items-center justify-center font-black text-amber-600 mb-1.5">
-                  {match.away.substring(0, 2)}
-                </div>
-              )}
-              <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+              <TeamLogo name={match.away} fallbackUrl={match.awayLogo} className="w-12 h-12 mb-1.5" />
+              <span className={`text-xs sm:text-sm font-black ${match.isAwayFavorite ? 'text-red-600 dark:text-red-400' : 'text-sky-500 dark:text-sky-300'}`}>
                 {match.away}
               </span>
-              {match.isAwayFavorite && (
-                <span className="text-[10px] font-black text-red-500 mt-0.5">
+              {match.isAwayFavorite ? (
+                <span className="text-[10px] font-black text-red-600 dark:text-red-400 mt-0.5">
                   {lang === 'th' ? '★ ทีมต่อ' : '★ Favorite'}
+                </span>
+              ) : (
+                <span className="text-[10px] font-bold text-sky-500 dark:text-sky-300 mt-0.5">
+                  {lang === 'th' ? 'ทีมรอง' : 'Underdog'}
                 </span>
               )}
             </div>

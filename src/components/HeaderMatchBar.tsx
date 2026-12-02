@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getFootballLogoUrl } from '../services/footballLogos';
+import { TeamLogo } from './TeamLogo';
 
 export interface HeaderMatchItem {
   id: string;
@@ -528,81 +529,8 @@ const DEFAULT_HEADER_MATCHES: HeaderMatchItem[] = [
   }
 ];
 
-const logoCache = new Map<string, string>();
-
 export function MiniTeamLogo({ name, logo, className = "w-4 h-4" }: { name: string; logo?: string; className?: string }) {
-  const directRepoLogo = useMemo(() => getFootballLogoUrl(name, logo), [name, logo]);
-  const cached = name ? logoCache.get(name) : null;
-  const [resolvedLogo, setResolvedLogo] = useState<string | null>(directRepoLogo || (cached && cached !== 'NOT_FOUND' ? cached : null));
-  const [imgError, setImgError] = useState(cached === 'NOT_FOUND');
-
-  useEffect(() => {
-    const newDirectLogo = getFootballLogoUrl(name, logo);
-    const newCached = logoCache.get(name);
-
-    if (newDirectLogo) {
-      setResolvedLogo(newDirectLogo);
-      setImgError(false);
-      return;
-    }
-
-    if (newCached === 'NOT_FOUND') {
-      setResolvedLogo(null);
-      setImgError(true);
-      return;
-    }
-
-    if (newCached) {
-      setResolvedLogo(newCached);
-      setImgError(false);
-      return;
-    }
-
-    setResolvedLogo(null);
-    setImgError(false);
-
-    if (!name) return;
-
-    const fetchLogo = async () => {
-      try {
-        const res = await fetch(`/api/team-logo?name=${encodeURIComponent(name)}`);
-        if (!res.ok) throw new Error('Failed to fetch');
-        const data = await res.json();
-        if (data && data.logo) {
-          logoCache.set(name, data.logo);
-          setResolvedLogo(data.logo);
-          return;
-        }
-        logoCache.set(name, 'NOT_FOUND');
-        setImgError(true);
-      } catch (err) {
-        logoCache.set(name, 'NOT_FOUND');
-        setImgError(true);
-      }
-    };
-
-    fetchLogo();
-  }, [name, logo]);
-
-  const initials = name ? name.substring(0, 2).toUpperCase() : 'FC';
-
-  if (!resolvedLogo || imgError) {
-    return (
-      <span className={`${className} rounded-full bg-slate-800 border border-slate-700 text-[8px] font-black text-sky-300 flex items-center justify-center shrink-0 shadow-inner`}>
-        {initials}
-      </span>
-    );
-  }
-
-  return (
-    <img
-      src={resolvedLogo}
-      alt={name}
-      onError={() => setImgError(true)}
-      referrerPolicy="no-referrer"
-      className={`${className} object-contain shrink-0 drop-shadow-sm`}
-    />
-  );
+  return <TeamLogo name={name} fallbackUrl={logo} className={className} />;
 }
 
 export function HeaderMatchBar({ 

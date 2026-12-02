@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Trophy, History } from 'lucide-react';
+import { TeamLogo } from './TeamLogo';
 
 export const H2HComparisonModal = ({ home, away, onClose }: { home: string, away: string, onClose: () => void }) => {
   const [history, setHistory] = useState<any[]>([]);
@@ -35,7 +36,8 @@ export const H2HComparisonModal = ({ home, away, onClose }: { home: string, away
         </div>
         
         <div className="flex items-center justify-between px-4">
-          <div className="text-center w-1/3">
+          <div className="text-center w-1/3 flex flex-col items-center">
+            <TeamLogo name={home} className="w-10 h-10 mb-1.5" />
             <div className="text-sm font-bold text-slate-600 mb-1">{home}</div>
             <div className="text-3xl font-black text-blue-600">{homeWins}</div>
             <div className="text-xs text-slate-400">Wins</div>
@@ -44,7 +46,8 @@ export const H2HComparisonModal = ({ home, away, onClose }: { home: string, away
             <div className="text-xs font-bold text-slate-400 mb-1">Draws</div>
             <div className="text-2xl font-bold text-slate-500">{draws}</div>
           </div>
-          <div className="text-center w-1/3">
+          <div className="text-center w-1/3 flex flex-col items-center">
+            <TeamLogo name={away} className="w-10 h-10 mb-1.5" />
             <div className="text-sm font-bold text-slate-600 mb-1">{away}</div>
             <div className="text-3xl font-black text-rose-500">{awayWins}</div>
             <div className="text-xs text-slate-400">Wins</div>
@@ -68,10 +71,12 @@ export const H2HComparisonModal = ({ home, away, onClose }: { home: string, away
               {history.map((match, idx) => (
                 <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100 hover:bg-white hover:shadow-sm transition-all">
                   <div className="text-xs text-slate-400 w-20">{match.date}</div>
-                  <div className="flex-1 flex items-center justify-center gap-3">
-                    <span className={`text-sm font-bold ${match.winner === home ? 'text-blue-600' : 'text-slate-600'}`}>{home}</span>
-                    <span className="px-2 py-1 bg-slate-200 text-slate-800 rounded font-bold text-xs">{match.score}</span>
-                    <span className={`text-sm font-bold ${match.winner === away ? 'text-rose-500' : 'text-slate-600'}`}>{away}</span>
+                  <div className="flex-1 flex items-center justify-center gap-2 min-w-0">
+                    <TeamLogo name={home} className="w-4 h-4 shrink-0" />
+                    <span className={`text-sm font-bold truncate ${match.winner === home ? 'text-blue-600' : 'text-slate-600'}`}>{home}</span>
+                    <span className="px-2 py-1 bg-slate-200 text-slate-800 rounded font-bold text-xs shrink-0">{match.score}</span>
+                    <span className={`text-sm font-bold truncate ${match.winner === away ? 'text-rose-500' : 'text-slate-600'}`}>{away}</span>
+                    <TeamLogo name={away} className="w-4 h-4 shrink-0" />
                   </div>
                   <div className="text-xs text-slate-400 w-12 text-right">{match.type}</div>
                 </div>

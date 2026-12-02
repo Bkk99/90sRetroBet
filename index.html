@@ -3,6 +3,36 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        function isExtensionNoise(msg, source) {
+          var s = String(source || '');
+          var m = String(msg || '');
+          return (
+            s.indexOf('chrome-extension://') === 0 ||
+            s.indexOf('moz-extension://') === 0 ||
+            m.indexOf('Failed to connect to MetaMask') !== -1 ||
+            m.indexOf('chrome-extension://') !== -1
+          );
+        }
+        window.addEventListener('error', function (e) {
+          var stack = (e.error && e.error.stack) || '';
+          if (isExtensionNoise(e.message, e.filename) || isExtensionNoise(stack, stack)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          var reason = e.reason;
+          var msg = (reason && (reason.message || String(reason))) || '';
+          var stack = (reason && reason.stack) || '';
+          if (isExtensionNoise(msg, stack) || isExtensionNoise(stack, stack)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        }, true);
+      })();
+    </script>
     <title>90s RetroBet - เว็บบอลสไตล์ยุค 90 แทงบอลสด อัตราต่อรอง ค่าน้ำเรียลไทม์</title>
     <meta name="description" content="เว็บบอลสไตล์ยุค 90 ผสมผสานความคลาสสิคของบิลกระดาษและการกาบอลด้วยปากกาแดง เข้ากับ UI ที่ทันสมัย เช็คราคาบอลสด สถิติการครองบอล H2H และผลบอลสดเรียลไทม์" />
     <meta name="keywords" content="เว็บบอล, 90s RetroBet, ตารางบอล, ราคาบอล, บอลสด, สถิติการครองบอล, H2H, ผลบอลสด, อัตราต่อรอง" />

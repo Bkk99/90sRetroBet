@@ -1404,7 +1404,7 @@ async function fetchAllSportsData() {
   setInterval(fetchGoal7LiveUpdates, 10000);
 
   // API routes FIRST
-  app.use(express.json());
+  app.use(express.json({ limit: '5mb' }));
 
   app.post("/api/register", (req, res) => {
     const { phone, password, lineId } = req.body;
@@ -1473,6 +1473,601 @@ async function fetchAllSportsData() {
 
   app.get("/api/admin/espn-status", (req, res) => {
     res.json(espnStats);
+  });
+
+  // =========================================================================
+  // AiScore Live Feed & MQTT Bridge (wss://mq.aiscore.com/mqtt + REST API)
+  // =========================================================================
+  let aiScoreMqttSocket: WebSocket | null = null;
+  let aiScoreMqttPingTimer: NodeJS.Timeout | null = null;
+  let aiScoreMqttPacketId = 1;
+
+  const getSettingValue = (key: string): string => {
+    try {
+      const row = db.prepare("SELECT value FROM system_settings WHERE key = ?").get(key) as any;
+      return row?.value ? String(row.value) : '';
+    } catch {
+      return '';
+    }
+  };
+
+  const aiScoreState: {
+    enabled: boolean;
+    mqttUrl: string;
+    restBaseUrl: string;
+    mqttStatus: 'disconnected' | 'connecting' | 'connected' | 'error';
+    mqttConnackCode: number | null;
+    mqttSubackResults: Array<{ topic: string; grantedQos: number }>;
+    mqttMessagesReceived: number;
+    mqttLastMessageAt: string | null;
+    restStatus: 'idle' | 'live' | 'cloudflare_challenge' | 'error';
+    restMatchCount: number;
+    restLastSyncAt: string | null;
+    lastError: string | null;
+    topics: string[];
+  } = {
+    enabled: getSettingValue('aiscore_enabled') !== 'false',
+    mqttUrl: 'wss://mq.aiscore.com/mqtt',
+    restBaseUrl: 'https://api.aiscore.com/v1/web/api',
+    mqttStatus: 'disconnected',
+    mqttConnackCode: null,
+    mqttSubackResults: [],
+    mqttMessagesReceived: 0,
+    mqttLastMessageAt: null,
+    restStatus: 'idle',
+    restMatchCount: 0,
+    restLastSyncAt: null,
+    lastError: null,
+    topics: (getSettingValue('aiscore_mqtt_topics') || 'web/match/live,football/live,match/live')
+      .split(',')
+      .map((t: string) => t.trim())
+      .filter(Boolean),
+  };
+
+  const encodeMqttRemainingLength = (len: number): Buffer => {
+    const bytes: number[] = [];
+    let x = len;
+    do {
+      let encoded = x % 128;
+      x = Math.floor(x / 128);
+      if (x > 0) encoded |= 0x80;
+      bytes.push(encoded);
+    } while (x > 0);
+    return Buffer.from(bytes);
+  };
+
+  const buildMqttConnectPacket = (clientId: string, keepAliveSec = 45): Buffer => {
+    const cidBuf = Buffer.from(clientId, 'utf8');
+    const varHead = Buffer.from([
+      0x00, 0x04, 0x4d, 0x51, 0x54, 0x54, // Protocol Name "MQTT"
+      0x04,                               // Protocol Level 4 (3.1.1)
+      0x02,                               // Clean Session
+      (keepAliveSec >> 8) & 0xff,
+      keepAliveSec & 0xff,
+    ]);
+    const payload = Buffer.concat([
+      Buffer.from([(cidBuf.length >> 8) & 0xff, cidBuf.length & 0xff]),
+      cidBuf,
+    ]);
+    const remLen = encodeMqttRemainingLength(varHead.length + payload.length);
+    return Buffer.concat([Buffer.from([0x10]), remLen, varHead, payload]);
+  };
+
+  const buildMqttSubscribePacket = (packetId: number, topics: string[]): Buffer => {
+    const cleanTopics = topics.filter(Boolean).slice(0, 25);
+    const topicBufs = cleanTopics.map((topic) => {
+      const tb = Buffer.from(topic, 'utf8');
+      return Buffer.concat([
+        Buffer.from([(tb.length >> 8) & 0xff, tb.length & 0xff]),
+        tb,
+        Buffer.from([0x00]), // QoS 0
+      ]);
+    });
+    const varHead = Buffer.from([(packetId >> 8) & 0xff, packetId & 0xff]);
+    const payload = Buffer.concat(topicBufs);
+    const remLen = encodeMqttRemainingLength(varHead.length + payload.length);
+    return Buffer.concat([Buffer.from([0x82]), remLen, varHead, payload]);
+  };
+
+  const applyAiScoreLiveUpdate = (topic: string, rawPayload: string) => {
+    try {
+      const parsed = JSON.parse(rawPayload);
+      const items = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.data)
+          ? parsed.data
+          : Array.isArray(parsed?.matches)
+            ? parsed.matches
+            : [parsed];
+
+      const updates: any[] = [];
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const extId = String(item.id || item.matchId || item.match_id || '');
+        const hName = String(item.homeName || item.home || item.home_name || '').toLowerCase();
+        const aName = String(item.awayName || item.away || item.away_name || '').toLowerCase();
+
+        const homeScore = item.homeScore ?? item.home_score ?? item.hs;
+        const awayScore = item.awayScore ?? item.away_score ?? item.as;
+        const hasScore = homeScore !== undefined && awayScore !== undefined;
+        const newScore = hasScore ? `${homeScore} - ${awayScore}` : undefined;
+        const newMinute = item.minute ?? item.time ?? item.matchTime;
+        const statusId = Number(item.statusId ?? item.status ?? 0);
+        const isLiveFlag = item.isLive !== undefined ? Boolean(item.isLive) : (statusId >= 2 && statusId <= 7);
+        const isFinFlag = item.isFinished !== undefined ? Boolean(item.isFinished) : statusId === 8;
+
+        for (const league of apiLeagues) {
+          for (const match of league.matches || []) {
+            const matchedById = extId && (match.aiscoreId === extId || match.liveId === extId || match.id === `aiscore-${extId}`);
+            const matchedByName =
+              hName &&
+              aName &&
+              match.home?.toLowerCase().includes(hName) &&
+              match.away?.toLowerCase().includes(aName);
+            if (!matchedById && !matchedByName) continue;
+
+            let changed = false;
+            if (newScore && match.score !== newScore) {
+              match.score = newScore;
+              changed = true;
+            }
+            if (newMinute !== undefined && String(match.minute || '') !== String(newMinute)) {
+              match.minute = String(newMinute);
+              changed = true;
+            }
+            if (match.isLive !== isLiveFlag) {
+              match.isLive = isLiveFlag;
+              changed = true;
+            }
+            if (match.isFinished !== isFinFlag) {
+              match.isFinished = isFinFlag;
+              changed = true;
+            }
+            if (changed) {
+              updates.push({
+                id: match.id,
+                score: match.score,
+                minute: match.minute,
+                isLive: match.isLive,
+                isFinished: match.isFinished,
+              });
+            }
+          }
+        }
+      }
+      if (updates.length > 0) {
+        broadcast({ type: "UPDATE", data: updates });
+      }
+    } catch {
+      // Ignore non-JSON or heartbeat MQTT frames
+    }
+  };
+
+  const subscribeAiScoreTopics = (topics: string[]) => {
+    if (!aiScoreMqttSocket || aiScoreMqttSocket.readyState !== WebSocket.OPEN || topics.length === 0) return;
+    aiScoreMqttPacketId = (aiScoreMqttPacketId % 65000) + 1;
+    aiScoreMqttSocket.send(buildMqttSubscribePacket(aiScoreMqttPacketId, topics));
+  };
+
+  const disconnectAiScoreMqtt = () => {
+    if (aiScoreMqttPingTimer) {
+      clearInterval(aiScoreMqttPingTimer);
+      aiScoreMqttPingTimer = null;
+    }
+    if (aiScoreMqttSocket) {
+      try {
+        aiScoreMqttSocket.close();
+      } catch {}
+      aiScoreMqttSocket = null;
+    }
+    aiScoreState.mqttStatus = 'disconnected';
+  };
+
+  const connectAiScoreMqtt = () => {
+    disconnectAiScoreMqtt();
+    if (!aiScoreState.enabled) return;
+
+    aiScoreState.mqttStatus = 'connecting';
+    aiScoreState.lastError = null;
+    const ua = getSettingValue('aiscore_user_agent') || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+    const cookie = getSettingValue('aiscore_cookie');
+
+    try {
+      const headers: Record<string, string> = {
+        Origin: 'https://www.aiscore.com',
+        'Accept-Language': 'en-US,en;q=0.9,th;q=0.8',
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache',
+        'User-Agent': ua,
+      };
+      if (cookie) {
+        headers['Cookie'] = cookie;
+      }
+
+      const ws = new WebSocket(aiScoreState.mqttUrl, 'mqtt', { headers });
+      aiScoreMqttSocket = ws;
+      let pendingSubscribeTopics: string[] = [];
+
+      ws.on('open', () => {
+        const clientId = `aiscore_web_${Math.random().toString(36).slice(2, 10)}`;
+        ws.send(buildMqttConnectPacket(clientId, 45));
+      });
+
+      ws.on('message', (rawData) => {
+        const buf = Buffer.isBuffer(rawData) ? rawData : Buffer.from(rawData as ArrayBuffer);
+        if (buf.length < 2) return;
+        const pktType = buf[0] >> 4;
+
+        if (pktType === 2 && buf.length >= 4) {
+          // CONNACK
+          const returnCode = buf[3];
+          aiScoreState.mqttConnackCode = returnCode;
+          if (returnCode === 0) {
+            aiScoreState.mqttStatus = 'connected';
+            aiScoreState.lastError = null;
+            pendingSubscribeTopics = [...aiScoreState.topics];
+            if (pendingSubscribeTopics.length > 0) {
+              subscribeAiScoreTopics(pendingSubscribeTopics);
+            }
+            if (aiScoreMqttPingTimer) clearInterval(aiScoreMqttPingTimer);
+            aiScoreMqttPingTimer = setInterval(() => {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(Buffer.from([0xc0, 0x00])); // PINGREQ
+              }
+            }, 35000);
+          } else {
+            aiScoreState.mqttStatus = 'error';
+            aiScoreState.lastError = `MQTT CONNACK code ${returnCode}`;
+          }
+          return;
+        }
+
+        if (pktType === 9 && buf.length >= 4) {
+          // SUBACK
+          const qosBytes = Array.from(buf.subarray(4));
+          aiScoreState.mqttSubackResults = qosBytes.map((grantedQos, idx) => ({
+            topic: pendingSubscribeTopics[idx] || `topic_${idx}`,
+            grantedQos,
+          }));
+          return;
+        }
+
+        if (pktType === 3) {
+          // PUBLISH
+          let offset = 1;
+          let multiplier = 1;
+          let remLen = 0;
+          let byte = 0;
+          do {
+            if (offset >= buf.length) return;
+            byte = buf[offset++];
+            remLen += (byte & 0x7f) * multiplier;
+            multiplier *= 128;
+          } while ((byte & 0x80) !== 0);
+
+          if (offset + 2 > buf.length) return;
+          const topicLen = (buf[offset] << 8) | buf[offset + 1];
+          offset += 2;
+          if (offset + topicLen > buf.length) return;
+          const topic = buf.subarray(offset, offset + topicLen).toString('utf8');
+          offset += topicLen;
+          const qos = (buf[0] >> 1) & 0x03;
+          if (qos > 0) offset += 2;
+          const payloadText = buf.subarray(offset).toString('utf8');
+
+          aiScoreState.mqttMessagesReceived += 1;
+          aiScoreState.mqttLastMessageAt = new Date().toISOString();
+          applyAiScoreLiveUpdate(topic, payloadText);
+        }
+      });
+
+      ws.on('unexpected-response', (_req, res) => {
+        aiScoreState.mqttStatus = 'error';
+        aiScoreState.lastError = `MQTT HTTP ${res.statusCode}`;
+      });
+
+      ws.on('error', (err) => {
+        aiScoreState.mqttStatus = 'error';
+        aiScoreState.lastError = err.message;
+      });
+
+      ws.on('close', () => {
+        if (aiScoreMqttPingTimer) {
+          clearInterval(aiScoreMqttPingTimer);
+          aiScoreMqttPingTimer = null;
+        }
+        if (aiScoreState.mqttStatus !== 'error') {
+          aiScoreState.mqttStatus = 'disconnected';
+        }
+      });
+    } catch (err: any) {
+      aiScoreState.mqttStatus = 'error';
+      aiScoreState.lastError = err?.message || 'MQTT connect failed';
+    }
+  };
+
+  const ingestAiScoreMatchesPayload = (rawPayload: any) => {
+    const dataNode = rawPayload?.data || rawPayload || {};
+    const rawMatches: any[] = Array.isArray(dataNode?.matches)
+      ? dataNode.matches
+      : Array.isArray(dataNode)
+        ? dataNode
+        : Array.isArray(rawPayload?.matches)
+          ? rawPayload.matches
+          : [];
+    const compMap = new Map<string, any>();
+    const rawComps: any[] = Array.isArray(dataNode?.comps)
+      ? dataNode.comps
+      : Array.isArray(dataNode?.competitions)
+        ? dataNode.competitions
+        : [];
+    rawComps.forEach((c: any) => {
+      if (c?.id !== undefined) compMap.set(String(c.id), c);
+    });
+
+    const teamMap = new Map<string, any>();
+    const rawTeams: any[] = Array.isArray(dataNode?.teams) ? dataNode.teams : [];
+    rawTeams.forEach((t: any) => {
+      if (t?.id !== undefined) teamMap.set(String(t.id), t);
+    });
+
+    const nowBangkok = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const todayDateStr = `${nowBangkok.getUTCFullYear()}${String(nowBangkok.getUTCMonth() + 1).padStart(2, '0')}${String(nowBangkok.getUTCDate()).padStart(2, '0')}`;
+
+    const groupedByLeague = new Map<string, any>();
+    const discoveredTopics: string[] = [];
+    let importedCount = 0;
+
+    for (const m of rawMatches) {
+      if (!m || typeof m !== 'object') continue;
+      const extId = String(m.id || m.matchId || `as-${importedCount}`);
+      const compObj = compMap.get(String(m.competitionId || m.compId || m.leagueId || '')) || {};
+      const homeObj = m.homeTeam || teamMap.get(String(m.homeTeamId || m.homeId || '')) || {};
+      const awayObj = m.awayTeam || teamMap.get(String(m.awayTeamId || m.awayId || '')) || {};
+
+      const home = String(m.homeName || m.home_name || homeObj?.name || m.home || '').trim();
+      const away = String(m.awayName || m.away_name || awayObj?.name || m.away || '').trim();
+      if (!home || !away) continue;
+
+      const safeHttpUrl = (u: any) => {
+        const s = String(u || '').trim();
+        return s.startsWith('https://') || s.startsWith('http://') ? s : '';
+      };
+      const leagueName = String(m.competitionName || m.leagueName || compObj?.name || 'AiScore Live League').trim();
+      const leagueLogo = safeHttpUrl(m.competitionLogo || m.leagueLogo || compObj?.logo);
+      const homeLogo = safeHttpUrl(m.homeLogo || homeObj?.logo);
+      const awayLogo = safeHttpUrl(m.awayLogo || awayObj?.logo);
+      if (homeLogo) cacheDiscoveredTeamLogo(home, homeLogo);
+      if (awayLogo) cacheDiscoveredTeamLogo(away, awayLogo);
+
+      const hScoreArr = Array.isArray(m.homeScores) ? m.homeScores : null;
+      const aScoreArr = Array.isArray(m.awayScores) ? m.awayScores : null;
+      const homeScore = hScoreArr ? Number(hScoreArr[0] || 0) : Number(m.homeScore ?? 0);
+      const awayScore = aScoreArr ? Number(aScoreArr[0] || 0) : Number(m.awayScore ?? 0);
+      const homeCorners = hScoreArr && hScoreArr.length > 4 ? Number(hScoreArr[4] || 0) : Number(m.homeCorners ?? 0);
+      const awayCorners = aScoreArr && aScoreArr.length > 4 ? Number(aScoreArr[4] || 0) : Number(m.awayCorners ?? 0);
+
+      const statusId = Number(m.statusId ?? m.status ?? 0);
+      const isLive = m.isLive !== undefined ? Boolean(m.isLive) : (statusId >= 2 && statusId <= 7);
+      const isFinished = m.isFinished !== undefined ? Boolean(m.isFinished) : statusId === 8;
+
+      const matchTimeSec = Number(m.matchTime || m.startTime || 0);
+      let timeStr = '20:00';
+      if (matchTimeSec > 1000000000) {
+        const dt = new Date((matchTimeSec > 9999999999 ? matchTimeSec : matchTimeSec * 1000) + 7 * 60 * 60 * 1000);
+        timeStr = `${String(dt.getUTCHours()).padStart(2, '0')}:${String(dt.getUTCMinutes()).padStart(2, '0')}`;
+      } else if (typeof m.time === 'string' && m.time.includes(':')) {
+        timeStr = m.time;
+      }
+
+      const matchObj = {
+        id: `aiscore-${extId}`,
+        aiscoreId: extId,
+        liveId: extId,
+        date: todayDateStr,
+        time: timeStr,
+        home,
+        away,
+        homeLogo,
+        awayLogo,
+        isHomeFavorite: true,
+        isAwayFavorite: false,
+        hdp: String(m.hdp || '0.5'),
+        homeOdds: Number(m.homeOdds || 1.92),
+        awayOdds: Number(m.awayOdds || 1.94),
+        ou: String(m.ou || '2.5'),
+        overOdds: Number(m.overOdds || 1.90),
+        underOdds: Number(m.underOdds || 1.90),
+        cornersOu: '9.5',
+        isLive,
+        isFinished,
+        hasH2H: true,
+        score: (isLive || isFinished) ? `${homeScore} - ${awayScore}` : 'VS',
+        minute: isLive ? String(m.minute || (statusId === 3 ? 'HT' : 'LIVE')) : '',
+        stats: (homeCorners || awayCorners) ? { corners: { home: homeCorners, away: awayCorners } } : undefined,
+        leagueName,
+        leagueLogo,
+        source: 'AiScore',
+      };
+
+      const lid = `aiscore-${leagueName.toLowerCase().replace(/\s+/g, '-')}`;
+      if (!groupedByLeague.has(lid)) {
+        groupedByLeague.set(lid, {
+          id: lid,
+          name: leagueName,
+          country: '🌍',
+          logo: leagueLogo,
+          matches: [],
+        });
+      }
+      groupedByLeague.get(lid).matches.push(matchObj);
+      if (isLive && discoveredTopics.length < 15) {
+        discoveredTopics.push(`match/${extId}`);
+      }
+      importedCount += 1;
+    }
+
+    if (importedCount > 0) {
+      groupedByLeague.forEach((newLeague, lid) => {
+        const existingIdx = apiLeagues.findIndex((l) => l.id === lid || l.name.toLowerCase() === newLeague.name.toLowerCase());
+        if (existingIdx >= 0) {
+          for (const nm of newLeague.matches) {
+            const em = apiLeagues[existingIdx].matches.find(
+              (m: any) =>
+                m.aiscoreId === nm.aiscoreId ||
+                (m.home?.toLowerCase() === nm.home.toLowerCase() && m.away?.toLowerCase() === nm.away.toLowerCase())
+            );
+            if (em) {
+              em.aiscoreId = nm.aiscoreId;
+              if (nm.score && nm.score !== 'VS') em.score = nm.score;
+              if (nm.isLive) {
+                em.isLive = true;
+                em.minute = nm.minute;
+              }
+              if (nm.stats) em.stats = nm.stats;
+              if (nm.homeLogo && !em.homeLogo) em.homeLogo = nm.homeLogo;
+              if (nm.awayLogo && !em.awayLogo) em.awayLogo = nm.awayLogo;
+            } else {
+              apiLeagues[existingIdx].matches.push(nm);
+            }
+          }
+        } else {
+          apiLeagues.unshift(newLeague);
+        }
+      });
+
+      aiScoreState.restStatus = 'live';
+      aiScoreState.restMatchCount = importedCount;
+      aiScoreState.restLastSyncAt = new Date().toISOString();
+      aiScoreState.lastError = null;
+      broadcast({ type: "API_LEAGUES", data: apiLeagues });
+      if (discoveredTopics.length > 0 && aiScoreState.mqttStatus === 'connected') {
+        subscribeAiScoreTopics(discoveredTopics);
+      }
+    }
+
+    return importedCount;
+  };
+
+  const syncAiScoreRest = async () => {
+    if (!aiScoreState.enabled) return { ok: false, reason: 'disabled' };
+    const nowBangkok = new Date(Date.now() + 7 * 60 * 60 * 1000);
+    const dateStr = `${nowBangkok.getUTCFullYear()}${String(nowBangkok.getUTCMonth() + 1).padStart(2, '0')}${String(nowBangkok.getUTCDate()).padStart(2, '0')}`;
+    const cookie = getSettingValue('aiscore_cookie');
+    const ua = getSettingValue('aiscore_user_agent') || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+
+    try {
+      const headers: Record<string, string> = {
+        Origin: 'https://www.aiscore.com',
+        Referer: 'https://www.aiscore.com/',
+        'Accept-Language': 'en-US,en;q=0.9,th;q=0.8',
+        'User-Agent': ua,
+      };
+      if (cookie) headers['Cookie'] = cookie;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      const url = `https://api.aiscore.com/v1/web/api/matches?lang=2&sport_id=1&date=${dateStr}&tz=07:00`;
+      const res = await fetch(url, { headers, signal: controller.signal });
+      clearTimeout(timer);
+
+      const text = await res.text();
+      if (res.status === 403 || res.status === 503 || text.includes('Just a moment') || text.includes('cf-chl')) {
+        aiScoreState.restStatus = 'cloudflare_challenge';
+        aiScoreState.lastError = 'Cloudflare Challenge (ใส่ Cookie cf_clearance หรือใช้การนำเข้า JSON จาก DevTools)';
+        return { ok: false, reason: 'cloudflare_challenge' };
+      }
+
+      const json = JSON.parse(text);
+      const count = ingestAiScoreMatchesPayload(json);
+      aiScoreState.restLastSyncAt = new Date().toISOString();
+      aiScoreState.restStatus = 'live';
+      aiScoreState.restMatchCount = count;
+      return { ok: true, count };
+    } catch (err: any) {
+      aiScoreState.restStatus = 'error';
+      aiScoreState.lastError = err?.message || 'REST sync failed';
+      return { ok: false, reason: err?.message };
+    }
+  };
+
+  if (aiScoreState.enabled) {
+    connectAiScoreMqtt();
+  }
+
+  app.get("/api/admin/aiscore/status", (req, res) => {
+    const { adminPhone } = req.query;
+    if (!adminPhone || !checkAdminPermission(adminPhone as string, 'settings')) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    res.json({
+      ...aiScoreState,
+      hasCookie: Boolean(getSettingValue('aiscore_cookie')),
+      userAgent: getSettingValue('aiscore_user_agent') || '',
+    });
+  });
+
+  app.post("/api/admin/aiscore/config", (req, res) => {
+    const { adminPhone, enabled, cookie, userAgent, mqttTopics } = req.body;
+    if (!adminPhone || !checkAdminPermission(adminPhone, 'settings')) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    try {
+      const upsert = db.prepare("INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)");
+      if (enabled !== undefined) {
+        aiScoreState.enabled = Boolean(enabled);
+        upsert.run('aiscore_enabled', String(aiScoreState.enabled));
+      }
+      if (typeof cookie === 'string' && cookie.trim().length > 0) {
+        upsert.run('aiscore_cookie', cookie.trim());
+      }
+      if (typeof userAgent === 'string') {
+        upsert.run('aiscore_user_agent', userAgent.trim());
+      }
+      if (typeof mqttTopics === 'string') {
+        const parsedTopics = mqttTopics.split(',').map((t) => t.trim()).filter(Boolean);
+        aiScoreState.topics = parsedTopics;
+        upsert.run('aiscore_mqtt_topics', parsedTopics.join(','));
+      }
+      if (aiScoreState.enabled) {
+        connectAiScoreMqtt();
+      } else {
+        disconnectAiScoreMqtt();
+      }
+      res.json({ ok: true, state: { ...aiScoreState, hasCookie: Boolean(getSettingValue('aiscore_cookie')) } });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || "Failed to save AiScore config" });
+    }
+  });
+
+  app.post("/api/admin/aiscore/sync", async (req, res) => {
+    const { adminPhone } = req.body;
+    if (!adminPhone || !checkAdminPermission(adminPhone, 'settings')) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    if (aiScoreState.enabled) {
+      connectAiScoreMqtt();
+    }
+    const restResult = await syncAiScoreRest();
+    res.json({
+      ok: true,
+      restResult,
+      state: { ...aiScoreState, hasCookie: Boolean(getSettingValue('aiscore_cookie')) },
+    });
+  });
+
+  app.post("/api/admin/aiscore/import", (req, res) => {
+    const { adminPhone, payload } = req.body;
+    if (!adminPhone || !checkAdminPermission(adminPhone, 'settings')) {
+      return res.status(403).json({ error: "Forbidden" });
+    }
+    try {
+      const parsed = typeof payload === 'string' ? JSON.parse(payload) : payload;
+      const count = ingestAiScoreMatchesPayload(parsed);
+      res.json({ ok: true, imported: count, state: aiScoreState });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Invalid AiScore JSON payload" });
+    }
   });
 
   app.get("/api/admin/users", (req, res) => {
@@ -1855,7 +2450,10 @@ async function fetchAllSportsData() {
     if (!adminPhone || !checkAdminPermission(adminPhone as string, 'settings')) return res.status(403).json({ error: "Forbidden" });
     const settings = db.prepare("SELECT * FROM system_settings").all();
     const settingsMap: any = {};
-    settings.forEach((s: any) => settingsMap[s.key] = s.value);
+    settings.forEach((s: any) => {
+      if (s.key === 'aiscore_cookie') return; // Never echo raw cookie back to browser
+      settingsMap[s.key] = s.value;
+    });
     res.json({ settings: settingsMap });
   });
 
@@ -2196,6 +2794,12 @@ async function fetchAllSportsData() {
     }
 
     const cleanName = name.trim();
+    const strippedName = cleanName
+      .replace(/\((w|women|f|res|reserves|u21|u23|u19|n)\)/gi, ' ')
+      .replace(/\b(fc|cf|sc|ac|afc|fk|sk|nk|sv|vfl|vfb|tsg|rcd|ca|ud|sd|cd|rc|as|ss|ssc|acf|us|u23|u21|u19|women|reserves)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || cleanName;
+
     if (teamLogoCache.has(cleanName)) {
       return res.json({ logo: teamLogoCache.get(cleanName), source: 'memory_cache' });
     }
@@ -2203,14 +2807,20 @@ async function fetchAllSportsData() {
     try {
       // 0. Primary Database check (team_logos table populated from Leo4815162342/football-logos, ESPN & LivePortal)
       try {
-        const dbLogo = db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) = LOWER(?) LIMIT 1").get(cleanName) as any;
+        const dbLogo = (
+          db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) = LOWER(?) LIMIT 1").get(cleanName) ||
+          db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) = LOWER(?) LIMIT 1").get(strippedName)
+        ) as any;
         if (dbLogo && dbLogo.logo_url) {
           teamLogoCache.set(cleanName, dbLogo.logo_url);
           return res.json({ logo: dbLogo.logo_url, source: 'database' });
         }
 
-        // Case-insensitive substring search in database
-        const likeLogo = db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) LIKE LOWER(?) LIMIT 1").get(`%${cleanName}%`) as any;
+        // Case-insensitive substring search in database (exact & stripped)
+        const likeLogo = (
+          db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) LIKE LOWER(?) LIMIT 1").get(`%${cleanName}%`) ||
+          (strippedName.length >= 3 ? db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) LIKE LOWER(?) LIMIT 1").get(`%${strippedName}%`) : null)
+        ) as any;
         if (likeLogo && likeLogo.logo_url) {
           teamLogoCache.set(cleanName, likeLogo.logo_url);
           return res.json({ logo: likeLogo.logo_url, source: 'database_fuzzy' });
@@ -2221,7 +2831,7 @@ async function fetchAllSportsData() {
 
       // 1. Secondary Fallback: ESPN Hidden API Global Soccer Team Search
       try {
-        const espnSearch = await fetch(`https://site.web.api.espn.com/apis/common/v3/search?query=${encodeURIComponent(cleanName)}&limit=3&type=team&sport=soccer`);
+        const espnSearch = await fetch(`https://site.web.api.espn.com/apis/common/v3/search?query=${encodeURIComponent(strippedName)}&limit=3&type=team&sport=soccer`);
         if (espnSearch.ok) {
           const espnJson: any = await espnSearch.json();
           const firstTeam = espnJson?.items?.[0];
@@ -2236,7 +2846,7 @@ async function fetchAllSportsData() {
       }
 
       // 2. RapidAPI (Soccer API)
-      const team = await sportService.searchTeam(cleanName);
+      const team = await sportService.searchTeam(strippedName);
       if (team && team.id) {
         const logo = await sportService.getTeamLogo(team.id);
         if (logo) {
@@ -2246,7 +2856,7 @@ async function fetchAllSportsData() {
       }
 
       // 3. TheSportsDB API (Free, no auth)
-      const tsdbRes = await fetch(`https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encodeURIComponent(cleanName)}`);
+      const tsdbRes = await fetch(`https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encodeURIComponent(strippedName)}`);
       if (tsdbRes.ok) {
         const tsdbData = await tsdbRes.json();
         if (tsdbData && tsdbData.teams && tsdbData.teams.length > 0) {
@@ -3664,6 +4274,242 @@ async function fetchAllSportsData() {
       totalEndpoints: endpoints.length,
       categories: ["odds", "sports", "soccer", "ai", "data", "casino", "system"],
       endpoints
+    });
+  });
+
+  app.get("/api/mini-games/status", async (_req, res) => {
+    const fallbackStatus = {
+      source: "fallback_config",
+      endpoint: "https://gs3.ig7.kingmidasgames.net/mini-games-status",
+      games: {
+        "baccarat-mini": { enable: true, title: "Baccarat Mini" },
+        "thai-hi-lo-mini": { enable: true, title: "Thai Hi-Lo Mini" },
+        "penalty-shoot-mini": { enable: true, title: "Penalty Shoot Mini" },
+        "thai-fish-prawn-crab-mini": { enable: true, title: "Thai Fish Prawn Crab Mini" },
+        "dragon-tiger-mini": { enable: true, title: "Dragon Tiger Mini" },
+        "seven-up-down-mini": { enable: false, title: "Seven Up Down" },
+        "color-game-mini": { enable: false, title: "Color Game" },
+        "tai-xiu-mini": { enable: false, title: "Tai Xiu" },
+        "cash-rocket-mini": { enable: false, title: "Cash Rocket" },
+        "xoc-dia-mini": { enable: false, title: "Xoc Dia" },
+      },
+      checkedAt: new Date().toISOString(),
+    };
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const upstream = await fetch("https://gs3.ig7.kingmidasgames.net/mini-games-status", {
+        signal: controller.signal,
+        headers: { Accept: "application/json" },
+      });
+      clearTimeout(timer);
+      if (upstream.ok) {
+        const data = await upstream.json();
+        return res.json({
+          source: "kingmidas_live",
+          endpoint: "https://gs3.ig7.kingmidasgames.net/mini-games-status",
+          data,
+          checkedAt: new Date().toISOString(),
+        });
+      }
+    } catch {
+      // Fallback to verified config status if upstream is unreachable
+    }
+    res.json(fallbackStatus);
+  });
+
+  // =========================================================================
+  // Continuous Background Crash (Aviator / JetX) Server Engine
+  // Runs continuously in background regardless of client UI state
+  // =========================================================================
+  type CrashPhase = "waiting" | "flying" | "crashed";
+  interface CrashActiveBet {
+    betId: string;
+    userId: number | null;
+    playerLabel: string;
+    stake: number;
+    autoCashout: number | null;
+    cashedOutAt: number | null;
+    payout: number;
+  }
+
+  function generateCrashPoint(): number {
+    // 4% instant 1.00x house edge, heavy-tailed multiplier distribution
+    const r = Math.random();
+    if (r < 0.04) return 1.0;
+    const raw = 0.96 / (1 - r);
+    return Math.min(100, Number(Math.max(1.05, raw).toFixed(2)));
+  }
+
+  const crashState = {
+    roundId: 1001,
+    phase: "waiting" as CrashPhase,
+    multiplier: 1.0,
+    targetCrashPoint: generateCrashPoint(),
+    phaseStartedAt: Date.now(),
+    waitingDurationMs: 5500,
+    crashedPauseMs: 3200,
+    history: [2.45, 1.32, 5.8, 1.84, 14.2, 1.08, 3.15, 2.02],
+    activeBets: [] as CrashActiveBet[],
+  };
+
+  function settleCashout(bet: CrashActiveBet, exitMult: number) {
+    if (bet.cashedOutAt !== null) return;
+    bet.cashedOutAt = exitMult;
+    bet.payout = Math.round(bet.stake * exitMult);
+    if (bet.userId) {
+      try {
+        db.prepare("UPDATE users SET credit = credit + ? WHERE id = ?").run(bet.payout, bet.userId);
+      } catch {
+        // Ignore DB transient error
+      }
+    }
+  }
+
+  setInterval(() => {
+    const now = Date.now();
+    const elapsed = now - crashState.phaseStartedAt;
+
+    if (crashState.phase === "waiting") {
+      crashState.multiplier = 1.0;
+      if (elapsed >= crashState.waitingDurationMs) {
+        crashState.phase = "flying";
+        crashState.phaseStartedAt = now;
+        crashState.multiplier = 1.0;
+      }
+    } else if (crashState.phase === "flying") {
+      // Smooth exponential growth curve: ~1.07^t seconds
+      const sec = elapsed / 1000;
+      const currentMult = Number(Math.exp(0.16 * sec).toFixed(2));
+      if (currentMult >= crashState.targetCrashPoint) {
+        crashState.multiplier = crashState.targetCrashPoint;
+        crashState.phase = "crashed";
+        crashState.phaseStartedAt = now;
+        crashState.history = [crashState.targetCrashPoint, ...crashState.history].slice(0, 14);
+      } else {
+        crashState.multiplier = Math.max(1.0, currentMult);
+        // Auto-cashout check in background even if user navigated away!
+        for (const bet of crashState.activeBets) {
+          if (bet.cashedOutAt === null && bet.autoCashout && crashState.multiplier >= bet.autoCashout) {
+            settleCashout(bet, bet.autoCashout);
+          }
+        }
+      }
+    } else if (crashState.phase === "crashed") {
+      if (elapsed >= crashState.crashedPauseMs) {
+        crashState.roundId += 1;
+        crashState.phase = "waiting";
+        crashState.phaseStartedAt = now;
+        crashState.multiplier = 1.0;
+        crashState.targetCrashPoint = generateCrashPoint();
+        crashState.activeBets = [];
+      }
+    }
+  }, 100);
+
+  app.get("/api/crash/state", (req, res) => {
+    const userId = req.query.userId ? Number(req.query.userId) : null;
+    const now = Date.now();
+    const elapsed = now - crashState.phaseStartedAt;
+    const countdownMs =
+      crashState.phase === "waiting" ? Math.max(0, crashState.waitingDurationMs - elapsed) : 0;
+
+    let userCredit: number | null = null;
+    if (userId) {
+      try {
+        const u = db.prepare("SELECT credit FROM users WHERE id = ?").get(userId) as any;
+        if (u) userCredit = Number(u.credit);
+      } catch {}
+    }
+
+    const myBet = userId
+      ? crashState.activeBets.find((b) => b.userId === userId) || null
+      : null;
+
+    res.json({
+      roundId: crashState.roundId,
+      phase: crashState.phase,
+      multiplier: crashState.multiplier,
+      countdownMs,
+      crashPoint: crashState.phase === "crashed" ? crashState.targetCrashPoint : null,
+      history: crashState.history,
+      activePlayers: Math.max(18, crashState.activeBets.length + 24),
+      myBet,
+      userCredit,
+    });
+  });
+
+  app.post("/api/crash/bet", (req, res) => {
+    const { userId, stake, autoCashout, playerLabel } = req.body || {};
+    const stakeNum = Number(stake);
+    if (!stakeNum || stakeNum <= 0) {
+      return res.status(400).json({ error: "Invalid stake amount" });
+    }
+    if (crashState.phase !== "waiting") {
+      return res.status(409).json({ error: "Round already flying — wait for next takeoff" });
+    }
+
+    const uid = userId ? Number(userId) : null;
+    let newCredit: number | null = null;
+
+    if (uid) {
+      const existing = crashState.activeBets.find((b) => b.userId === uid);
+      if (existing) {
+        return res.status(400).json({ error: "Already placed bet for this round" });
+      }
+      const user = db.prepare("SELECT credit FROM users WHERE id = ?").get(uid) as any;
+      if (!user) return res.status(404).json({ error: "User not found" });
+      if (Number(user.credit) < stakeNum) {
+        return res.status(400).json({ error: "เครดิตไม่เพียงพอ" });
+      }
+      db.prepare("UPDATE users SET credit = credit - ? WHERE id = ?").run(stakeNum, uid);
+      const updated = db.prepare("SELECT credit FROM users WHERE id = ?").get(uid) as any;
+      newCredit = Number(updated.credit);
+    }
+
+    const bet: CrashActiveBet = {
+      betId: `cr_${crashState.roundId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      userId: uid,
+      playerLabel: playerLabel || (uid ? `Player#${uid}` : "DemoPlayer"),
+      stake: stakeNum,
+      autoCashout: autoCashout && Number(autoCashout) >= 1.1 ? Number(autoCashout) : null,
+      cashedOutAt: null,
+      payout: 0,
+    };
+    crashState.activeBets.push(bet);
+
+    res.json({ ok: true, bet, newCredit, roundId: crashState.roundId });
+  });
+
+  app.post("/api/crash/cashout", (req, res) => {
+    const { userId, betId } = req.body || {};
+    if (crashState.phase !== "flying") {
+      return res.status(409).json({ error: "Flight already ended or not launched yet" });
+    }
+    const uid = userId ? Number(userId) : null;
+    const bet = crashState.activeBets.find(
+      (b) => (betId && b.betId === betId) || (uid !== null && b.userId === uid)
+    );
+    if (!bet) return res.status(404).json({ error: "No active bet in current flight" });
+    if (bet.cashedOutAt !== null) {
+      return res.status(400).json({ error: "Already cashed out" });
+    }
+
+    const exitMult = crashState.multiplier;
+    settleCashout(bet, exitMult);
+
+    let newCredit: number | null = null;
+    if (uid) {
+      const updated = db.prepare("SELECT credit FROM users WHERE id = ?").get(uid) as any;
+      if (updated) newCredit = Number(updated.credit);
+    }
+
+    res.json({
+      ok: true,
+      cashedOutAt: exitMult,
+      payout: bet.payout,
+      newCredit,
     });
   });
 

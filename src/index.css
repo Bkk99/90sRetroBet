@@ -153,6 +153,14 @@ html.dark .text-amber-200 {
   color: #fde047 !important;
 }
 
+.text-sky-500 {
+  color: #0ea5e9;
+}
+
+html.dark .text-sky-300 {
+  color: #7dd3fc !important;
+}
+
 /* Match card and row dark background matching odds set */
 html.dark .bg-white\/80,
 html.dark .bg-white\/60,
@@ -256,6 +264,42 @@ html.dark h1 .bg-clip-text {
   animation: goalPulse 1.5s infinite;
 }
 
+/* Smooth fade-in and scale-up animation (0.95 -> 1) for Match Scoreboard items */
+@keyframes matchItemFadeScale {
+  0% {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.match-item {
+  animation: matchItemFadeScale 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes liveStatusPulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+  }
+  70% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 8px rgba(239, 68, 68, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+  }
+}
+
+.live-status-pulse {
+  animation: liveStatusPulse 1.6s infinite cubic-bezier(0.4, 0, 0.6, 1);
+}
+
 /* Custom scrollbars */
 .scrollbar-hide {
   -ms-overflow-style: none;
@@ -263,9 +307,4 @@ html.dark h1 .bg-clip-text {
 }
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
-}
-
-/* User style override: div#root:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > aside:nth-of-type(1) > div:nth-of-type(1) > button:nth-of-type(2) > span:nth-of-type(2) */
-div#root:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > aside:nth-of-type(1) > div:nth-of-type(1) > button:nth-of-type(2) > span:nth-of-type(2) {
-  color: #000000 !important;
 }

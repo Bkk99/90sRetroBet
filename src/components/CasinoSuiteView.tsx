@@ -5,6 +5,8 @@ import {
   Trophy, Shield, User, Wallet, CheckCircle2, ChevronRight, X, Star, Zap
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
+import { MiniCasinoWidget } from './MiniCasinoWidget';
+import { CrashGamePanel } from './CrashGamePanel';
 
 interface CasinoSuiteViewProps {
   currentUser: { id: number; phone: string; credit: number; role: string } | null;
@@ -225,44 +227,22 @@ export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
   const [activePlayGame, setActivePlayGame] = useState<CasinoGame | null>(null);
   const [betAmount, setBetAmount] = useState<number>(100);
   const [spinLoading, setSpinLoading] = useState(false);
-  const [crashMultiplier, setCrashMultiplier] = useState<number>(1.0);
-  const [crashRunning, setCrashRunning] = useState<boolean>(false);
-  const [crashBusted, setCrashBusted] = useState<boolean>(false);
-  const crashTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
+  const [showLiveCrash, setShowLiveCrash] = useState<boolean>(
+    initialProviderId === 'spribe'
+  );
+  const crashPanelRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
-    return () => {
-      if (crashTimerRef.current) clearInterval(crashTimerRef.current);
-    };
-  }, []);
+    if (initialProviderId === 'spribe') {
+      setShowLiveCrash(true);
+    }
+  }, [initialProviderId]);
 
-  const startCrashDemoFlight = () => {
-    if (crashTimerRef.current) clearInterval(crashTimerRef.current);
-    setCrashBusted(false);
-    setCrashRunning(true);
-    setCrashMultiplier(1.0);
-    const bustTarget = Number((1.35 + Math.random() * 4.5).toFixed(2));
-    let current = 1.0;
-    crashTimerRef.current = setInterval(() => {
-      current = Number((current + 0.08 + current * 0.03).toFixed(2));
-      if (current >= bustTarget) {
-        if (crashTimerRef.current) clearInterval(crashTimerRef.current);
-        setCrashMultiplier(bustTarget);
-        setCrashRunning(false);
-        setCrashBusted(true);
-        toast.error(lang === 'th' ? `💥 เครื่องบินตกที่ ${bustTarget.toFixed(2)}x` : `💥 Crashed at ${bustTarget.toFixed(2)}x`);
-      } else {
-        setCrashMultiplier(current);
-      }
-    }, 140);
-  };
-
-  const cashOutCrashDemo = () => {
-    if (!crashRunning) return;
-    if (crashTimerRef.current) clearInterval(crashTimerRef.current);
-    setCrashRunning(false);
-    const win = Math.round(betAmount * crashMultiplier);
-    toast.success(lang === 'th' ? `✈️ ถอนตัวทันที่ ${crashMultiplier.toFixed(2)}x! รับ ${win.toLocaleString()} ฿` : `✈️ Cashed out at ${crashMultiplier.toFixed(2)}x! Won ${win.toLocaleString()} ฿`);
+  const focusLiveCrash = () => {
+    setShowLiveCrash(true);
+    setTimeout(() => {
+      crashPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
   };
 
   const activeProvider = CASINO_PROVIDERS.find(p => p.id === selectedProviderId);
@@ -426,6 +406,41 @@ export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
         </div>
       </div>
 
+      {/* Live Background-Running Crash Game (Aviator / JetX) */}
+      <div ref={crashPanelRef} className="space-y-3">
+        {(showLiveCrash || selectedCategory === 'crash' || selectedProviderId === 'spribe') ? (
+          <CrashGamePanel
+            currentUser={currentUser}
+            onUpdateCredit={onUpdateCredit}
+            onOpenAuth={onOpenAuth}
+            lang={lang}
+          />
+        ) : (
+          <div className="bg-gradient-to-r from-slate-900 via-rose-950/70 to-slate-950 border border-rose-500/30 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-white shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-rose-600 flex items-center justify-center text-lg shrink-0">✈️</div>
+              <div>
+                <div className="text-xs font-black flex items-center gap-2">
+                  <span>Aviator / JetX Crash (ห้องสดทำงานต่อเนื่อง 24 ชม.)</span>
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">LIVE</span>
+                </div>
+                <p className="text-[11px] text-slate-300">ตั้งถอนอัตโนมัติล่วงหน้าและรับกำไรเข้ากระเป๋าจริงแม้ออกจากหน้าต่างเกม</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={focusLiveCrash}
+              className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black whitespace-nowrap shrink-0 shadow-sm transition-colors"
+            >
+              {lang === 'th' ? 'เปิดห้องบินสดเลย' : 'Launch Live Crash'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Mini Casino Quick Play Widget */}
+      <MiniCasinoWidget lang={lang} />
+
       {/* Games Grid with Custom Illustrated Vector Thumbnails */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
         {filteredGames.map(game => (
@@ -460,15 +475,27 @@ export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
               {/* Overlay Hover Actions */}
               <div className="absolute inset-0 z-20 bg-blue-950/85 backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 p-3">
                 <button
-                  onClick={() => setActivePlayGame(game)}
+                  onClick={() => {
+                    if (game.category === 'crash') {
+                      focusLiveCrash();
+                    } else {
+                      setActivePlayGame(game);
+                    }
+                  }}
                   className="w-full py-1.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 rounded-lg text-xs font-black shadow-md flex items-center justify-center gap-1.5 transition-transform active:scale-95"
                 >
                   <Play size={13} fill="currentColor" />
-                  <span>{lang === 'th' ? 'เล่นด้วยเงินจริง' : 'Play Real'}</span>
+                  <span>{lang === 'th' ? (game.category === 'crash' ? 'เข้าเล่นห้องสด' : 'เล่นด้วยเงินจริง') : 'Play Real'}</span>
                 </button>
 
                 <button
-                  onClick={() => setActiveDemoGame(game)}
+                  onClick={() => {
+                    if (game.category === 'crash') {
+                      focusLiveCrash();
+                    } else {
+                      setActiveDemoGame(game);
+                    }
+                  }}
                   className="w-full py-1 bg-white/20 hover:bg-white/30 text-white rounded-lg text-[11px] font-bold border border-white/30 flex items-center justify-center gap-1 transition-colors"
                 >
                   <Sparkles size={11} />
@@ -527,57 +554,23 @@ export const CasinoSuiteView: React.FC<CasinoSuiteViewProps> = ({
               </div>
 
               <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-center space-y-3">
-                {activeDemoGame.category === 'crash' ? (
-                  <>
-                    <div className="text-slate-400 text-xs">{lang === 'th' ? 'ตัวคูณสด (Crash Live Multiplier):' : 'Live Crash Multiplier:'}</div>
-                    <div className={`text-4xl font-mono tabular-nums font-black ${crashBusted ? 'text-rose-500' : crashRunning ? 'text-amber-400' : 'text-emerald-400'}`}>
-                      {crashMultiplier.toFixed(2)}x
-                    </div>
-                    <p className="text-xs text-slate-400">
-                      {crashRunning
-                        ? (lang === 'th' ? 'กำลังบิน! กด "ถอนเงินทันเวลา" ก่อนเครื่องบินตก' : 'Flying! Cash out before crash')
-                        : (lang === 'th' ? 'กดเริ่มบินเพื่อทดสอบเกม Aviator / JetX ฟรี' : 'Press Launch Flight to test Aviator / JetX')}
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <div className="text-slate-400 text-xs">{lang === 'th' ? 'เครดิตทดลองเล่นชั่วคราว:' : 'Demo Credit:'}</div>
-                    <div className="text-3xl font-mono tabular-nums font-black text-emerald-400">100,000.00 DEMO ฿</div>
-                    <p className="text-xs text-slate-400">
-                      {lang === 'th' ? 'สามารถทดลองกดเล่นและทดสอบฟีเจอร์ได้ฟรี ไม่หักเครดิตจริง' : 'Enjoy unlimited demo rounds with zero cost.'}
-                    </p>
-                  </>
-                )}
+                <div className="text-slate-400 text-xs">{lang === 'th' ? 'เครดิตทดลองเล่นชั่วคราว:' : 'Demo Credit:'}</div>
+                <div className="text-3xl font-mono tabular-nums font-black text-emerald-400">100,000.00 DEMO ฿</div>
+                <p className="text-xs text-slate-400">
+                  {lang === 'th' ? 'สามารถทดลองกดเล่นและทดสอบฟีเจอร์ได้ฟรี ไม่หักเครดิตจริง' : 'Enjoy unlimited demo rounds with zero cost.'}
+                </p>
               </div>
 
               <div className="flex gap-2">
-                {activeDemoGame.category === 'crash' ? (
-                  crashRunning ? (
-                    <button
-                      onClick={cashOutCrashDemo}
-                      className="flex-1 py-3 bg-amber-400 hover:bg-amber-500 text-slate-950 rounded-xl font-black text-sm transition-colors"
-                    >
-                      {lang === 'th' ? `ถอนเงินทันที (${crashMultiplier.toFixed(2)}x)` : `Cash Out (${crashMultiplier.toFixed(2)}x)`}
-                    </button>
-                  ) : (
-                    <button
-                      onClick={startCrashDemoFlight}
-                      className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-xl font-black text-sm transition-colors"
-                    >
-                      {lang === 'th' ? 'เริ่มบิน (Launch Crash Demo)' : 'Launch Flight'}
-                    </button>
-                  )
-                ) : (
-                  <button
-                    onClick={() => {
-                      toast.success(lang === 'th' ? 'ทดลองเล่นฟรีเรียบร้อย!' : 'Demo round simulated!');
-                    }}
-                    className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-xl font-black text-sm transition-colors flex items-center justify-center gap-2"
-                  >
-                    <RefreshCw size={16} />
-                    <span>{lang === 'th' ? 'กดสปินทดลอง (Spin Demo)' : 'Spin Demo'}</span>
-                  </button>
-                )}
+                <button
+                  onClick={() => {
+                    toast.success(lang === 'th' ? 'ทดลองเล่นฟรีเรียบร้อย!' : 'Demo round simulated!');
+                  }}
+                  className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-xl font-black text-sm transition-colors flex items-center justify-center gap-2"
+                >
+                  <RefreshCw size={16} />
+                  <span>{lang === 'th' ? 'กดสปินทดลอง (Spin Demo)' : 'Spin Demo'}</span>
+                </button>
                 <button
                   onClick={() => {
                     const game = activeDemoGame;

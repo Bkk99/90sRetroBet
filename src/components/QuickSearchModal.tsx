@@ -178,18 +178,18 @@ export function QuickSearchModal({
 
                       {/* Teams */}
                       <div className="flex items-center gap-4 text-xs sm:text-sm font-bold">
-                        <div className="flex items-center gap-1.5 flex-1 truncate text-slate-900 dark:text-slate-100">
-                          <MiniTeamLogo name={m.home} />
-                          <span className={`truncate ${m.isHomeFavorite ? 'text-red-600 dark:text-rose-400' : ''}`}>{m.home}</span>
+                        <div className="flex items-center gap-1.5 flex-1 truncate">
+                          <MiniTeamLogo name={m.home} logo={m.homeLogo} />
+                          <span className={`truncate ${m.isHomeFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold'}`}>{m.home}</span>
                         </div>
 
                         <span className="text-xs font-black text-slate-400 px-1 shrink-0">
                           {m.isLive || m.isFinished ? m.score : 'VS'}
                         </span>
 
-                        <div className="flex items-center gap-1.5 flex-1 truncate text-slate-900 dark:text-slate-100 justify-end">
-                          <span className={`truncate ${m.isAwayFavorite ? 'text-red-600 dark:text-rose-400' : ''}`}>{m.away}</span>
-                          <MiniTeamLogo name={m.away} />
+                        <div className="flex items-center gap-1.5 flex-1 truncate justify-end">
+                          <span className={`truncate ${m.isAwayFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold'}`}>{m.away}</span>
+                          <MiniTeamLogo name={m.away} logo={m.awayLogo} />
                         </div>
                       </div>
                     </div>

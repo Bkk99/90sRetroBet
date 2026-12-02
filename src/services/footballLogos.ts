@@ -607,9 +607,74 @@ const API_SPORTS_IDS: Record<string, number> = {
  */
 import { levenshteinEditDistance } from 'levenshtein-edit-distance';
 
+export const LEAGUE_LOGOS_MAP: Record<string, string> = {
+  "premier league": "https://media.api-sports.io/football/leagues/39.png",
+  "พรีเมียร์ลีก": "https://media.api-sports.io/football/leagues/39.png",
+  "championship": "https://media.api-sports.io/football/leagues/40.png",
+  "แชมเปี้ยนชิพ": "https://media.api-sports.io/football/leagues/40.png",
+  "fa cup": "https://media.api-sports.io/football/leagues/45.png",
+  "efl cup": "https://media.api-sports.io/football/leagues/48.png",
+  "carabao": "https://media.api-sports.io/football/leagues/48.png",
+  "la liga": "https://media.api-sports.io/football/leagues/140.png",
+  "ลาลีกา": "https://media.api-sports.io/football/leagues/140.png",
+  "serie a": "https://media.api-sports.io/football/leagues/135.png",
+  "กัลโช่": "https://media.api-sports.io/football/leagues/135.png",
+  "เซเรียอา": "https://media.api-sports.io/football/leagues/135.png",
+  "เซเรีย อา": "https://media.api-sports.io/football/leagues/135.png",
+  "bundesliga": "https://media.api-sports.io/football/leagues/78.png",
+  "บุนเดสลีกา": "https://media.api-sports.io/football/leagues/78.png",
+  "ligue 1": "https://media.api-sports.io/football/leagues/61.png",
+  "ลีกเอิง": "https://media.api-sports.io/football/leagues/61.png",
+  "champions league": "https://media.api-sports.io/football/leagues/2.png",
+  "แชมเปี้ยนส์ลีก": "https://media.api-sports.io/football/leagues/2.png",
+  "แชมเปียนส์ลีก": "https://media.api-sports.io/football/leagues/2.png",
+  "ucl": "https://media.api-sports.io/football/leagues/2.png",
+  "europa league": "https://media.api-sports.io/football/leagues/3.png",
+  "ยูโรปา": "https://media.api-sports.io/football/leagues/3.png",
+  "conference league": "https://media.api-sports.io/football/leagues/848.png",
+  "thai league": "https://media.api-sports.io/football/leagues/296.png",
+  "ไทยลีก": "https://media.api-sports.io/football/leagues/296.png",
+  "j1 league": "https://media.api-sports.io/football/leagues/98.png",
+  "j-league": "https://media.api-sports.io/football/leagues/98.png",
+  "เจลีก": "https://media.api-sports.io/football/leagues/98.png",
+  "k league": "https://media.api-sports.io/football/leagues/292.png",
+  "เคลีก": "https://media.api-sports.io/football/leagues/292.png",
+  "eredivisie": "https://media.api-sports.io/football/leagues/88.png",
+  "พรีเมียร่า": "https://media.api-sports.io/football/leagues/94.png",
+  "primeira liga": "https://media.api-sports.io/football/leagues/94.png",
+  "saudi": "https://media.api-sports.io/football/leagues/307.png",
+  "mls": "https://media.api-sports.io/football/leagues/253.png",
+  "world cup": "https://media.api-sports.io/football/leagues/1.png",
+  "บอลโลก": "https://media.api-sports.io/football/leagues/1.png",
+  "nations league": "https://media.api-sports.io/football/leagues/5.png",
+  "euro": "https://media.api-sports.io/football/leagues/4.png",
+};
+
+export function getLeagueLogoUrl(leagueName: string, directUrl?: string): string | null {
+  if (directUrl && (directUrl.startsWith('http://') || directUrl.startsWith('https://') || directUrl.startsWith('/') || directUrl.startsWith('data:'))) {
+    return directUrl;
+  }
+  const lower = (leagueName || '').toLowerCase();
+  for (const [key, url] of Object.entries(LEAGUE_LOGOS_MAP)) {
+    if (lower.includes(key)) return url;
+  }
+  return null;
+}
+
+export function stripClubAffixes(name: string): string {
+  return name
+    .replace(/\((w|women|f|res|reserves|u21|u23|u19|n)\)/gi, ' ')
+    .replace(/\b(fc|cf|sc|ac|afc|fk|sk|nk|sv|vfl|vfb|tsg|rcd|ca|ud|sd|cd|rc|as|ss|ssc|acf|us|calcio|1909|1913|1907|1899|1846|u23|u21|u19|women|reserves)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function resolveNormalizedTeamName(teamName: string): string {
   const cleanName = teamName.trim();
   if (THAI_TO_EN_TEAM[cleanName]) return THAI_TO_EN_TEAM[cleanName];
+
+  const stripped = stripClubAffixes(cleanName);
+  if (stripped && THAI_TO_EN_TEAM[stripped]) return THAI_TO_EN_TEAM[stripped];
 
   let bestMatch = cleanName;
   let bestDistance = Infinity;
@@ -634,51 +699,61 @@ export function getLogoCandidateUrls(teamName: string, directLogoUrl?: string): 
     }
   };
 
-  if (directLogoUrl && directLogoUrl.startsWith('http')) {
+  if (directLogoUrl && (directLogoUrl.startsWith('http') || directLogoUrl.startsWith('/') || directLogoUrl.startsWith('data:'))) {
     push(directLogoUrl);
   }
 
   const cleanName = teamName.trim();
   const normalizedEn = resolveNormalizedTeamName(cleanName);
-  const lowerNormalized = normalizedEn.toLowerCase();
-  const lowerClean = cleanName.toLowerCase();
+  const strippedEn = stripClubAffixes(normalizedEn);
+  const strippedClean = stripClubAffixes(cleanName);
+
+  const candidatesToCheck = Array.from(new Set([
+    normalizedEn.toLowerCase(),
+    cleanName.toLowerCase(),
+    strippedEn.toLowerCase(),
+    strippedClean.toLowerCase(),
+  ].filter(Boolean)));
 
   // 1. API-Sports CDN lookup
   for (const [key, id] of Object.entries(API_SPORTS_IDS)) {
-    if (key.toLowerCase() === lowerNormalized || key.toLowerCase() === lowerClean) {
+    const kl = key.toLowerCase();
+    if (candidatesToCheck.includes(kl)) {
       push(`https://media.api-sports.io/football/teams/${id}.png`);
     }
   }
 
   // 2. luukhopman/football-logos GitHub repository map
   for (const [key, url] of Object.entries(FOOTBALL_LOGOS_MAP)) {
-    if (key.toLowerCase() === lowerNormalized || key.toLowerCase() === lowerClean) {
+    const kl = key.toLowerCase();
+    if (candidatesToCheck.includes(kl)) {
       push(url);
     }
   }
 
   // 3. National teams (Leo4815162342/football-logos local + GitHub raw fallback)
-  const nationalSlug = lowerNormalized.replace(/\s+/g, '-').replace('team', '').replace('national', '').trim();
+  const nationalSlug = normalizedEn.toLowerCase().replace(/\s+/g, '-').replace('team', '').replace('national', '').trim();
   if (nationalSlug) {
     const knownNationals = ['thailand', 'england', 'argentina', 'brazil', 'france', 'germany', 'spain', 'italy', 'portugal', 'netherlands', 'japan', 'south-korea', 'usa'];
     for (const nation of knownNationals) {
-      if (nationalSlug.includes(nation) || lowerClean.includes(nation)) {
+      if (nationalSlug.includes(nation) || cleanName.toLowerCase().includes(nation)) {
         push(`/logos/national/${nation}-1200x630.png`);
         push(`https://raw.githubusercontent.com/Leo4815162342/football-logos/master/logos/${nation}/${nation}-1200x630.png`);
       }
     }
   }
 
-  // 4. Fuzzy Match against API_SPORTS_IDS
+  // 4. Fuzzy Match against API_SPORTS_IDS & FOOTBALL_LOGOS_MAP
   let bestApiMatchId: number | null = null;
   let bestApiDistance = Infinity;
+  const matchTarget = strippedEn.toLowerCase() || normalizedEn.toLowerCase();
   for (const [key, id] of Object.entries(API_SPORTS_IDS)) {
     const keyLower = key.toLowerCase();
-    const distance1 = levenshteinEditDistance(keyLower, lowerNormalized);
-    const distance2 = levenshteinEditDistance(keyLower, lowerClean);
+    const distance1 = levenshteinEditDistance(keyLower, matchTarget);
+    const distance2 = levenshteinEditDistance(keyLower, cleanName.toLowerCase());
     const minDistance = Math.min(distance1, distance2);
 
-    const threshold = Math.max(2, Math.floor(Math.min(keyLower.length, lowerClean.length) * 0.3));
+    const threshold = Math.max(2, Math.floor(Math.min(keyLower.length, matchTarget.length || cleanName.length) * 0.3));
     if (minDistance <= threshold && minDistance < bestApiDistance) {
       bestApiDistance = minDistance;
       bestApiMatchId = id;

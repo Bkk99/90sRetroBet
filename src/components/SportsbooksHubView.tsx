@@ -1,10 +1,9 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
   TrendingUp, Search, RefreshCw, Flame, Trophy, Sparkles,
-  Dices, ArrowUpRight, Filter, Layers, Zap, ExternalLink,
-  Terminal, Copy, Check, Code, X
+  Dices, ArrowUpRight, Filter, Layers, Zap, ExternalLink
 } from 'lucide-react';
-import { TeamLogo } from './TeamLogo';
+import { TeamLogo, LeagueLogo } from './TeamLogo';
 
 export interface BettingProviderCard {
   id: string;
@@ -138,6 +137,7 @@ interface SportsbooksHubViewProps {
   initialSportId?: number;
   onSelectOddForSlip: (match: any, type: 'home' | 'away' | 'over' | 'under', odds: number, selection: string, market: string) => void;
   onOpenCasinoProvider: (providerId: string) => void;
+  onOpenProviderBoard?: (providerId: 'ufabet' | 'sbobet' | 'pinnacle' | 'bet365' | '1xbet' | 'williamhill') => void;
   onBackToMatches: () => void;
 }
 
@@ -147,6 +147,7 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
   initialSportId = 1,
   onSelectOddForSlip,
   onOpenCasinoProvider,
+  onOpenProviderBoard,
   onBackToMatches,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'sportsbook' | 'casino' | 'slots'>('all');
@@ -170,70 +171,6 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
       setSelectedSportId(initialSportId);
     }
   }, [initialSportId]);
-
-  // OpenClaw API Directory State (cporter202/openclaw-api-list)
-  const [isOpenClawModalOpen, setIsOpenClawModalOpen] = useState(false);
-  const [openClawData, setOpenClawData] = useState<any>(null);
-  const [openClawCategory, setOpenClawCategory] = useState<string>('all');
-  const [selectedApiEndpoint, setSelectedApiEndpoint] = useState<any>(null);
-  const [apiTestResult, setApiTestResult] = useState<any>(null);
-  const [testingApi, setTestingApi] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (isOpenClawModalOpen && !openClawData) {
-      fetch('/api/openclaw/directory')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data) {
-            setOpenClawData(data);
-            if (data.endpoints?.length > 0) {
-              setSelectedApiEndpoint(data.endpoints[0]);
-            }
-          }
-        })
-        .catch(() => {});
-    }
-  }, [isOpenClawModalOpen, openClawData]);
-
-  const handleTestApi = async (endpoint: any) => {
-    if (!endpoint) return;
-    setTestingApi(true);
-    setApiTestResult(null);
-    try {
-      let url = endpoint.path;
-      if (url.includes(':sportId')) url = url.replace(':sportId', '1');
-      if (url.includes(':leagueId')) url = url.replace(':leagueId', '7');
-      if (url.includes(':eventId')) url = url.replace(':eventId', '700000');
-      if (url.includes(':matchId')) url = url.replace(':matchId', '365_1');
-      const method = endpoint.method || 'GET';
-      const options: RequestInit = { method };
-      if (method === 'POST') {
-        options.headers = { 'Content-Type': 'application/json' };
-        options.body = JSON.stringify({
-          home: 'Arsenal',
-          away: 'Chelsea',
-          league: 'Premier League',
-          mode: 'analyze'
-        });
-      }
-      const res = await fetch(url, options);
-      const data = await res.json();
-      setApiTestResult({ status: res.status, data });
-    } catch (err: any) {
-      setApiTestResult({ error: err?.message || 'Request failed' });
-    } finally {
-      setTestingApi(false);
-    }
-  };
-
-  const copyToClipboard = (text: string, id: string) => {
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(text);
-      setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 2000);
-    }
-  };
 
   useEffect(() => {
     let active = true;
@@ -391,10 +328,10 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="text-xs font-semibold text-sky-300 tracking-wide">
-              {lang === 'th' ? 'ศูนย์รวมเว็บเดิมพันตรง · เปรียบเทียบราคาน้ำ The Odds API' : 'Direct Betting Providers · Multi-Bookmaker Odds Board'}
+              {lang === 'th' ? 'ศูนย์รวมเว็บเดิมพันตรง · เปรียบเทียบราคาน้ำที่ดีที่สุด' : 'Direct Betting Providers · Multi-Bookmaker Odds Board'}
             </div>
             <h1 className="text-2xl md:text-3xl font-black tracking-tight text-white">
-              {lang === 'th' ? 'รวมค่ายเดิมพันทุกค่าย & กระดานเทียบราคาบอล' : 'All Betting Providers & Live Odds Comparison'}
+              {lang === 'th' ? 'รวมค่ายเดิมพันทุกค่าย & ตารางเทียบราคาบอล' : 'All Betting Providers & Live Odds Comparison'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
               {lang === 'th'
@@ -404,20 +341,11 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
           </div>
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             <button
-              onClick={() => setIsOpenClawModalOpen(true)}
-              className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold rounded-lg border border-emerald-400/30 flex items-center gap-1.5 transition-all shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
-              title="OpenClaw Autonomous Agent & Developer API Directory (cporter202/openclaw-api-list)"
-            >
-              <Terminal size={13} className="text-emerald-200" />
-              <span>{lang === 'th' ? 'OpenClaw API Hub' : 'OpenClaw API List'}</span>
-              <span className="bg-emerald-800/80 text-[10px] px-1.5 py-0.2 rounded font-mono">v1.0</span>
-            </button>
-            <button
               onClick={() => onOpenCasinoProvider('spribe')}
               className="px-3.5 py-2 bg-rose-600/90 hover:bg-rose-500 text-white text-xs font-bold rounded-lg border border-rose-400/30 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <Zap size={13} />
-              <span>{lang === 'th' ? 'Crash: Aviator / JetX' : 'Crash #149'}</span>
+              <span>{lang === 'th' ? 'Crash: Aviator / JetX' : 'Crash: Aviator / JetX'}</span>
             </button>
             <button
               onClick={onBackToMatches}
@@ -570,6 +498,7 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                   >
                     <div className="px-3.5 py-2 bg-slate-100/80 dark:bg-slate-800/80 flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 min-w-0">
+                        <LeagueLogo src={lg.logo} name={lg.name} className="w-4 h-4 shrink-0" />
                         <span className="font-black text-slate-900 dark:text-white truncate">{lg.name}</span>
                         {lg.country && (
                           <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">· {lg.country}</span>
@@ -591,10 +520,10 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                         return (
                           <div
                             key={m.id}
-                            className="px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-blue-50/40 dark:hover:bg-slate-800/40 transition-colors"
+                            className="match-item px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-blue-50/40 dark:hover:bg-slate-800/40 transition-colors"
                           >
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className="w-20 shrink-0 text-left">
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <div className="w-16 shrink-0 text-left">
                                 <div className={`font-mono tabular-nums text-[11px] font-bold ${m.isLive ? 'text-red-500' : 'text-slate-500 dark:text-slate-400'}`}>
                                   {m.isLive ? `LIVE ${m.time || ''}` : m.time || 'UPCOMING'}
                                 </div>
@@ -605,13 +534,13 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                                 )}
                               </div>
                               <div className="min-w-0 flex-1 space-y-1">
-                                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-                                  <TeamLogo name={m.home} className="w-4 h-4 shrink-0" />
-                                  <span className="truncate">{m.home}</span>
+                                <div className="flex items-center gap-1.5 text-xs">
+                                  <TeamLogo name={m.home} fallbackUrl={m.homeLogo} className="w-4 h-4 shrink-0" />
+                                  <span className={`truncate ${m.isHomeFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold'}`}>{m.home}</span>
                                 </div>
-                                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                  <TeamLogo name={m.away} className="w-4 h-4 shrink-0" />
-                                  <span className="truncate">{m.away}</span>
+                                <div className="flex items-center gap-1.5 text-xs">
+                                  <TeamLogo name={m.away} fallbackUrl={m.awayLogo} className="w-4 h-4 shrink-0" />
+                                  <span className={`truncate ${m.isAwayFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold'}`}>{m.away}</span>
                                 </div>
                               </div>
                             </div>
@@ -620,7 +549,7 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onSelectOddForSlip(m, 'home', homeOdds, m.home, `${lg.name} HDP ${hdpLabel}`)}
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-600 hover:text-white hover:border-blue-500 text-xs font-mono tabular-nums font-bold transition-colors flex items-center justify-between gap-2 min-w-[112px] whitespace-nowrap"
+                                className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-600 hover:text-white hover:border-blue-500 text-xs font-mono tabular-nums font-bold transition-colors flex items-center justify-between gap-1.5 min-w-[94px] whitespace-nowrap"
                               >
                                 <span className="text-[10px] opacity-75">H {hdpLabel}</span>
                                 <span>{homeOdds.toFixed(2)}</span>
@@ -628,7 +557,7 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onSelectOddForSlip(m, 'away', awayOdds, m.away, `${lg.name} HDP ${hdpLabel}`)}
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-600 hover:text-white hover:border-blue-500 text-xs font-mono tabular-nums font-bold transition-colors flex items-center justify-between gap-2 min-w-[112px] whitespace-nowrap"
+                                className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-600 hover:text-white hover:border-blue-500 text-xs font-mono tabular-nums font-bold transition-colors flex items-center justify-between gap-1.5 min-w-[94px] whitespace-nowrap"
                               >
                                 <span className="text-[10px] opacity-75">A</span>
                                 <span>{awayOdds.toFixed(2)}</span>
@@ -636,7 +565,7 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onSelectOddForSlip(m, 'over', overOdds, `สูง ${ouLabel}`, `${lg.name} O/U ${ouLabel}`)}
-                                className="px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-slate-700 bg-blue-50/60 dark:bg-slate-800 text-blue-700 dark:text-sky-300 hover:bg-blue-600 hover:text-white hover:border-blue-500 text-xs font-mono tabular-nums font-bold transition-colors flex items-center justify-between gap-2 min-w-[112px] whitespace-nowrap"
+                                className="px-2 py-1.5 rounded-lg border border-blue-200 dark:border-slate-700 bg-blue-50/60 dark:bg-slate-800 text-blue-700 dark:text-sky-300 hover:bg-blue-600 hover:text-white hover:border-blue-500 text-xs font-mono tabular-nums font-bold transition-colors flex items-center justify-between gap-1.5 min-w-[94px] whitespace-nowrap"
                               >
                                 <span className="text-[10px]">O {ouLabel}</span>
                                 <span>{overOdds.toFixed(2)}</span>
@@ -644,7 +573,7 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onSelectOddForSlip(m, 'under', underOdds, `ต่ำ ${ouLabel}`, `${lg.name} O/U ${ouLabel}`)}
-                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-600 hover:text-white hover:border-blue-500 text-xs font-mono tabular-nums font-bold transition-colors flex items-center justify-between gap-2 min-w-[112px] whitespace-nowrap"
+                                className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-600 hover:text-white hover:border-blue-500 text-xs font-mono tabular-nums font-bold transition-colors flex items-center justify-between gap-1.5 min-w-[94px] whitespace-nowrap"
                               >
                                 <span className="text-[10px]">U {ouLabel}</span>
                                 <span>{underOdds.toFixed(2)}</span>
@@ -747,7 +676,7 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                 <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
                   {provider.subtitle}
                 </p>
-                <div className="flex items-center justify-between text-[11px] font-bold pt-1 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between text-[11px] font-bold pt-1 border-t border-slate-100 dark:border-slate-800 gap-2">
                   <span className="text-slate-500 dark:text-slate-400">
                     {provider.category === 'sportsbook'
                       ? (lang === 'th' ? 'แทงบอล / กีฬา' : 'Sportsbook')
@@ -755,13 +684,25 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                       ? (lang === 'th' ? 'คาสิโนสด' : 'Live Casino')
                       : (lang === 'th' ? 'สล็อตค่ายดัง' : 'Slot Studio')}
                   </span>
-                  <span className="text-blue-600 dark:text-sky-400 group-hover:underline">
-                    {provider.category === 'sportsbook'
-                      ? isActiveBookmaker
-                        ? (lang === 'th' ? 'กำลังกรองราคานี้' : 'Filtered')
-                        : (lang === 'th' ? 'ดูตารางราคา' : 'View Odds')
-                      : (lang === 'th' ? 'เข้าเล่นทันที' : 'Play Now')}
-                  </span>
+                  {provider.category === 'sportsbook' && onOpenProviderBoard ? (
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenProviderBoard(provider.id as any);
+                      }}
+                      className="text-blue-600 dark:text-sky-400 hover:underline font-black"
+                    >
+                      {lang === 'th' ? `เข้าค่าย ${provider.shortCode}` : `Open ${provider.shortCode}`} →
+                    </span>
+                  ) : (
+                    <span className="text-blue-600 dark:text-sky-400 group-hover:underline">
+                      {provider.category === 'sportsbook'
+                        ? isActiveBookmaker
+                          ? (lang === 'th' ? 'กำลังกรองราคานี้' : 'Filtered')
+                          : (lang === 'th' ? 'ดูตารางราคา' : 'View Odds')
+                        : (lang === 'th' ? 'เข้าเล่นทันที' : 'Play Now')}
+                    </span>
+                  )}
                 </div>
               </div>
             </button>
@@ -778,21 +719,32 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
           <div className="flex items-center gap-2.5 flex-wrap">
             <TrendingUp size={17} className="text-blue-600 dark:text-sky-400 shrink-0" />
             <h2 className="text-sm font-black text-slate-900 dark:text-white whitespace-nowrap">
-              {lang === 'th' ? 'กระดานเปรียบเทียบราคาน้ำทุกค่าย (กดราคาเพื่อส่งเข้าบิลทันที)' : 'Live Multi-Bookmaker Odds Comparison (Click Odds to Bet)'}
+              {lang === 'th' ? 'ตารางเปรียบเทียบราคาน้ำทุกค่าย (กดราคาเพื่อส่งเข้าบิลทันที)' : 'Live Multi-Bookmaker Odds Comparison (Click Odds to Bet)'}
             </h2>
             <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-              · {oddsSource === 'the_odds_api' || oddsSource === 'the_odds_api_cached' ? 'The Odds API v4' : 'Live Bookmaker Feed'}
+              · {oddsSource === 'the_odds_api' || oddsSource === 'the_odds_api_cached' ? 'Live Real-Time Feed' : 'Live Bookmaker Feed'}
             </span>
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide">
             {selectedBookmaker !== 'all' && (
-              <button
-                onClick={() => setSelectedBookmaker('all')}
-                className="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 whitespace-nowrap shrink-0"
-              >
-                {lang === 'th' ? 'แสดงทุกเจ้ามือ' : 'Show All Bookmakers'}
-              </button>
+              <>
+                {onOpenProviderBoard && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenProviderBoard((selectedBookmaker === 'onexbet' ? '1xbet' : selectedBookmaker) as any)}
+                    className="px-3 py-1.5 text-xs font-black rounded-lg bg-blue-600 hover:bg-blue-500 text-white whitespace-nowrap shrink-0 shadow-xs"
+                  >
+                    {lang === 'th' ? 'ดูราคาค่ายนี้ทั้งหมด →' : 'Open Provider Odds →'}
+                  </button>
+                )}
+                <button
+                  onClick={() => setSelectedBookmaker('all')}
+                  className="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 whitespace-nowrap shrink-0"
+                >
+                  {lang === 'th' ? 'แสดงทุกเจ้ามือ' : 'Show All Bookmakers'}
+                </button>
+              </>
             )}
             {[
               { key: 'soccer_all', label: lang === 'th' ? 'ทุกลีก' : 'All Leagues' },
@@ -846,20 +798,23 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                   const bestBook = ev.bookmakers?.pinnacle || ev.bookmakers?.ufabet || Object.values(ev.bookmakers || {})[0] || {};
                   return (
                     <tr key={ev.id} className="hover:bg-blue-50/40 dark:hover:bg-slate-800/50 transition-colors">
-                      <td className="py-3 px-4 min-w-[230px]">
+                      <td className="py-2.5 px-3 min-w-[180px] max-w-[230px]">
                         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 mb-1">
-                          <span className="truncate font-semibold">{ev.league}</span>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <LeagueLogo name={ev.league} className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate font-semibold">{ev.league}</span>
+                          </div>
                           <span className="font-mono tabular-nums font-bold text-red-500 shrink-0">
                             {ev.isLive ? `LIVE ${ev.minute || ''}' ${ev.score || ''}` : ev.time || ''}
                           </span>
                         </div>
                         <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-                            <TeamLogo name={ev.home} className="w-4 h-4 shrink-0" />
+                          <div className="flex items-center gap-1.5 font-bold text-red-600 dark:text-red-400">
+                            <TeamLogo name={ev.home} fallbackUrl={ev.homeLogo} className="w-4 h-4 shrink-0" />
                             <span className="truncate">{ev.home}</span>
                           </div>
-                          <div className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-300">
-                            <TeamLogo name={ev.away} className="w-4 h-4 shrink-0" />
+                          <div className="flex items-center gap-1.5 font-bold text-sky-500 dark:text-sky-300">
+                            <TeamLogo name={ev.away} fallbackUrl={ev.awayLogo} className="w-4 h-4 shrink-0" />
                             <span className="truncate">{ev.away}</span>
                           </div>
                         </div>
@@ -871,8 +826,8 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                         const awayPrice = Number(bk?.away || 1.92);
                         const isBest = homePrice === maxHome && maxHome > 0;
                         return (
-                          <td key={col.key} className="py-2.5 px-2 text-center">
-                            <div className="flex flex-col gap-1 min-w-[100px]">
+                          <td key={col.key} className="py-2 px-1.5 text-center">
+                            <div className="flex flex-col gap-1 min-w-[88px]">
                               <button
                                 type="button"
                                 onClick={() => handlePickFromBoard(ev, 'home', homePrice, col.label)}
@@ -900,8 +855,8 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
                         );
                       })}
 
-                      <td className="py-2.5 px-3 text-center">
-                        <div className="flex flex-col gap-1 min-w-[105px]">
+                      <td className="py-2 px-2 text-center">
+                        <div className="flex flex-col gap-1 min-w-[90px]">
                           <button
                             type="button"
                             onClick={() => handlePickFromBoard(ev, 'over', Number(bestBook.over || 1.92), 'O/U')}
@@ -928,246 +883,6 @@ export const SportsbooksHubView: React.FC<SportsbooksHubViewProps> = ({
           </div>
         )}
       </div>
-
-      {/* OpenClaw API Directory Modal (cporter202/openclaw-api-list) */}
-      {isOpenClawModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-md">
-          <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl text-slate-100">
-            {/* Modal Header */}
-            <div className="px-5 py-4 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
-                  <Terminal size={18} />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-black text-white truncate">
-                      {lang === 'th' ? 'OpenClaw API Directory & Tool Registry' : 'OpenClaw API Directory & Tool Registry'}
-                    </h3>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      cporter202/openclaw-api-list
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400 truncate">
-                    {lang === 'th'
-                      ? 'รวม API สำหรับ AI Agents, OpenClaw, Scrapers และนักพัฒนา เชื่อมต่อราคาน้ำ สถิติบอลสด และ AI Predictor'
-                      : 'Curated open APIs for AI agents, OpenClaw bots, and developers to access live odds, soccer data, and AI analytics.'}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsOpenClawModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                aria-label="Close modal"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Category Filter Bar */}
-            <div className="px-5 py-2.5 border-b border-slate-800 bg-slate-900/50 flex items-center gap-2 overflow-x-auto scrollbar-hide">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider shrink-0 mr-1">
-                {lang === 'th' ? 'หมวดหมู่:' : 'Categories:'}
-              </span>
-              {[
-                { id: 'all', label: lang === 'th' ? 'ทั้งหมด' : 'All' },
-                { id: 'odds', label: 'Odds & Books' },
-                { id: 'sports', label: '25 Sports' },
-                { id: 'soccer', label: 'Football & Live' },
-                { id: 'ai', label: 'AI Tactical' },
-                { id: 'data', label: '365Scores' },
-                { id: 'casino', label: 'Casino & Games' },
-                { id: 'system', label: 'Gateway' },
-              ].map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setOpenClawCategory(cat.id)}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
-                    openClawCategory === cat.id
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Modal Body: 2-Column Explorer */}
-            <div className="flex-1 grid grid-cols-1 md:grid-cols-12 min-h-0 divide-y md:divide-y-0 md:divide-x divide-slate-800">
-              {/* Left Column: Endpoints List */}
-              <div className="md:col-span-5 p-3 overflow-y-auto space-y-2 max-h-[40vh] md:max-h-none">
-                {(!openClawData?.endpoints ? [] : openClawData.endpoints)
-                  .filter((ep: any) => openClawCategory === 'all' || ep.category === openClawCategory)
-                  .map((ep: any) => {
-                    const isSelected = selectedApiEndpoint?.id === ep.id;
-                    return (
-                      <button
-                        key={ep.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedApiEndpoint(ep);
-                          setApiTestResult(null);
-                        }}
-                        className={`w-full text-left p-3 rounded-xl border transition-all ${
-                          isSelected
-                            ? 'bg-slate-800/90 border-emerald-500/60 shadow-md ring-1 ring-emerald-500/30'
-                            : 'bg-slate-900/60 border-slate-800 hover:bg-slate-800/50 hover:border-slate-700'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black ${
-                                ep.method === 'POST'
-                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                  : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
-                              }`}
-                            >
-                              {ep.method}
-                            </span>
-                            <span className="text-xs font-bold text-white truncate max-w-[200px]">{ep.name}</span>
-                          </div>
-                          <span className="text-[10px] text-slate-400 uppercase font-mono">{ep.category}</span>
-                        </div>
-                        <p className="text-[11px] font-mono text-emerald-400/90 truncate">{ep.path}</p>
-                        <p className="text-[11px] text-slate-400 line-clamp-1 mt-1">{ep.description}</p>
-                      </button>
-                    );
-                  })}
-              </div>
-
-              {/* Right Column: Selected Endpoint Spec & Live Test Runner */}
-              <div className="md:col-span-7 p-4 sm:p-5 overflow-y-auto space-y-4">
-                {selectedApiEndpoint ? (
-                  <>
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`px-2 py-0.5 rounded text-xs font-mono font-black ${
-                            selectedApiEndpoint.method === 'POST'
-                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                              : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
-                          }`}
-                        >
-                          {selectedApiEndpoint.method}
-                        </span>
-                        <h4 className="text-sm font-black text-white">{selectedApiEndpoint.name}</h4>
-                      </div>
-                      <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 font-mono text-xs text-emerald-300 flex items-center justify-between gap-2">
-                        <span className="truncate">{selectedApiEndpoint.path}</span>
-                        <button
-                          type="button"
-                          onClick={() => copyToClipboard(`curl -s "${window.location.origin}${selectedApiEndpoint.path}"`, selectedApiEndpoint.id)}
-                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-[10px] font-mono flex items-center gap-1 transition-colors shrink-0"
-                          title="Copy curl command"
-                        >
-                          {copiedId === selectedApiEndpoint.id ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                          <span>{copiedId === selectedApiEndpoint.id ? 'Copied' : 'curl'}</span>
-                        </button>
-                      </div>
-                      <p className="text-xs text-slate-300">{selectedApiEndpoint.description}</p>
-                    </div>
-
-                    {/* Tags */}
-                    {selectedApiEndpoint.tags && selectedApiEndpoint.tags.length > 0 && (
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {selectedApiEndpoint.tags.map((tg: string) => (
-                          <span
-                            key={tg}
-                            className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-800 border border-slate-700 text-slate-300"
-                          >
-                            #{tg}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Parameters Table */}
-                    {selectedApiEndpoint.parameters && selectedApiEndpoint.parameters.length > 0 ? (
-                      <div className="space-y-2">
-                        <h5 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
-                          {lang === 'th' ? 'พารามิเตอร์ (Parameters)' : 'Parameters'}
-                        </h5>
-                        <div className="border border-slate-800 rounded-lg overflow-hidden text-xs">
-                          <table className="w-full text-left font-mono">
-                            <thead className="bg-slate-950 text-slate-400 text-[10px] uppercase">
-                              <tr>
-                                <th className="p-2">Name</th>
-                                <th className="p-2">Type</th>
-                                <th className="p-2">Required / Default</th>
-                                <th className="p-2">Description</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-800 text-slate-300 text-[11px]">
-                              {selectedApiEndpoint.parameters.map((param: any) => (
-                                <tr key={param.name}>
-                                  <td className="p-2 font-bold text-emerald-400">{param.name}</td>
-                                  <td className="p-2 text-slate-400">{param.type}</td>
-                                  <td className="p-2 text-slate-400">
-                                    {param.required ? (
-                                      <span className="text-rose-400 font-bold">Required</span>
-                                    ) : param.default ? (
-                                      `default: "${param.default}"`
-                                    ) : (
-                                      'Optional'
-                                    )}
-                                  </td>
-                                  <td className="p-2 text-slate-300 font-sans">{param.description}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-500 italic">
-                        {lang === 'th' ? 'ไม่มีพารามิเตอร์บังคับ (No required query parameters)' : 'No required parameters'}
-                      </p>
-                    )}
-
-                    {/* Action Bar: Test Live Run */}
-                    <div className="pt-2 flex items-center justify-between gap-3 border-t border-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => handleTestApi(selectedApiEndpoint)}
-                        disabled={testingApi}
-                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 text-white font-bold text-xs rounded-lg transition-colors flex items-center gap-2 cursor-pointer shadow-sm"
-                      >
-                        <RefreshCw size={13} className={testingApi ? 'animate-spin' : ''} />
-                        <span>{lang === 'th' ? 'ทดสอบยิง API ทันที (Live Test Run)' : 'Execute Live Request'}</span>
-                      </button>
-                      <span className="text-[10px] text-slate-500 font-mono">OpenClaw Engine v1.0</span>
-                    </div>
-
-                    {/* Live Test Result Output */}
-                    {apiTestResult && (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-slate-300 uppercase tracking-wider">Response Preview:</span>
-                          <span className={`font-mono text-[10px] font-bold ${apiTestResult.status === 200 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                            HTTP {apiTestResult.status || 'OK'}
-                          </span>
-                        </div>
-                        <pre className="p-3 bg-slate-950 border border-slate-800 rounded-lg font-mono text-[11px] text-emerald-300 max-h-48 overflow-y-auto overflow-x-auto scrollbar-hide">
-                          {JSON.stringify(apiTestResult.data || apiTestResult, null, 2)}
-                        </pre>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="h-full flex items-center justify-center text-slate-500 text-xs italic">
-                    {lang === 'th' ? 'เลือก API ทางซ้ายเพื่อดูรายละเอียดและทดสอบ' : 'Select an API from the left panel'}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
