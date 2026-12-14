@@ -11,12 +11,14 @@ import {
   Sparkles, Swords, Layers, Zap, Terminal, Plane, Gamepad2, Flag
 } from 'lucide-react';
 import { UFABETAssistant } from './components/UFABETAssistant';
+import { CommunityPunditHub } from './components/CommunityPunditHub';
 import { WinParticles } from './components/WinParticles';
 import { H2HComparisonModal } from './components/H2HComparisonModal';
 import { HeaderMatchBar } from './components/HeaderMatchBar';
 import { MatchSubscriptionModal, MatchAlertPreferences, DEFAULT_ALERT_PREFS } from './components/MatchSubscriptionModal';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { MatchPossessionMiniChart, getMatchPossessionStats } from './components/MatchPossessionMiniChart';
+import { MatchFormSparkline, deriveCornerHandicap } from './components/MatchFormSparkline';
 import { MatchStatsAndTipModal } from './components/MatchStatsAndTipModal';
 import { DepositHistoryModal } from './components/DepositHistoryModal';
 import { DepositAnalytics } from './components/DepositAnalytics';
@@ -49,7 +51,7 @@ import { Toaster, toast } from 'sonner';
 import { searchTeam, getTeamLogo, getSoccerLeagues, getSoccerLeagueStandings, getSoccerMatchDetail, getFallbackStandingsByLeagueId, PREMIER_LEAGUE_STANDINGS } from './services/sportService';
 
 // --- Types ---
-type BetType = 'home' | 'away' | 'over' | 'under' | 'corner_over' | 'corner_under' | 'card_over' | 'card_under';
+type BetType = 'home' | 'away' | 'over' | 'under' | 'corner_home' | 'corner_away' | 'corner_over' | 'corner_under' | 'card_over' | 'card_under';
 
 interface User {
   id: number;
@@ -1407,13 +1409,18 @@ export default function App() {
   const pushMarqueeAlert = (msg: string) => {
     setLiveGoalAlerts(prev => [msg, ...prev.filter(x => x !== msg)].slice(0, 6));
   };
-  const [activeView, setActiveView] = useState<'main' | 'ufabet' | 'leagues' | 'standings' | 'matchDetail' | 'casino' | 'games' | 'analysis' | 'providers'>(() => {
+  const [wsConnected, setWsConnected] = useState(false);
+  const [onlineCount, setOnlineCount] = useState(1);
+  const [lastChatEvent, setLastChatEvent] = useState<{ type: string; data: any; seq: number } | null>(null);
+  const chatSeqRef = useRef(0);
+  const [activeView, setActiveView] = useState<'main' | 'ufabet' | 'leagues' | 'standings' | 'matchDetail' | 'casino' | 'games' | 'analysis' | 'providers' | 'community'>(() => {
     if (typeof window === 'undefined') return 'main';
     const path = window.location.pathname.toLowerCase();
     if (path.startsWith('/ufabet')) return 'ufabet';
     if (path.startsWith('/standings')) return 'standings';
     if (path.startsWith('/analysis')) return 'analysis';
     if (path.startsWith('/providers')) return 'providers';
+    if (path.startsWith('/community')) return 'community';
     return 'main';
   });
   const [selectedProviderBoard, setSelectedProviderBoard] = useState<ProviderBoardId>('ufabet');
@@ -2093,6 +2100,7 @@ export default function App() {
     { id: 'all', label: t('allSports'), icon: <Trophy size={16} /> },
     { id: 'ufabet', label: lang === 'th' ? 'แทงบอลออนไลน์' : 'Online Betting', icon: <Zap size={16} /> },
     { id: 'football', label: `${t('football')} (LIVE)`, icon: <Activity size={16} />, active: true },
+    { id: 'community', label: lang === 'th' ? 'คอมมูนิตี้ & เซียน 90s' : 'Community & 90s AI', icon: <MessageSquare size={16} /> },
     { id: 'providers', label: lang === 'th' ? 'รวมค่ายเดิมพัน & Odds' : 'All Providers & Odds', icon: <Layers size={16} /> },
     { id: 'analysis', label: lang === 'th' ? 'วิเคราะห์บอล' : 'Analysis Hub', icon: <Newspaper size={16} /> },
     { id: 'casino', label: lang === 'th' ? 'คาสิโนทุกค่าย' : 'Casino Hub', icon: <Sparkles size={16} /> },
@@ -2105,7 +2113,15 @@ export default function App() {
   const [showQuickBet, setShowQuickBet] = useState(false);
   const [pendingBet, setPendingBet] = useState<SelectedBet | null>(null);
   const [historySearch, setHistorySearch] = useState("");
-  const [subscribedMatches, setSubscribedMatches] = useState<Set<string>>(new Set());
+  const [subscribedMatches, setSubscribedMatches] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem('subscribed_matches_v1');
+      if (saved) return new Set(JSON.parse(saved));
+    } catch {
+      // Ignore storage errors
+    }
+    return new Set();
+  });
   const [subscriptionModalMatch, setSubscriptionModalMatch] = useState<any | null>(null);
   const [matchAlertPreferences, setMatchAlertPreferences] = useState<Record<string, MatchAlertPreferences>>(() => {
     try {
@@ -2378,6 +2394,8 @@ export default function App() {
       targetPath = '/analysis';
     } else if (activeView === 'providers') {
       targetPath = '/providers';
+    } else if (activeView === 'community') {
+      targetPath = '/community';
     } else if (activeView === 'matchDetail') {
       targetPath = '/match-centre';
     }
@@ -2397,6 +2415,8 @@ export default function App() {
         setActiveView('analysis');
       } else if (path.startsWith('/providers')) {
         setActiveView('providers');
+      } else if (path.startsWith('/community')) {
+        setActiveView('community');
       } else {
         setActiveView('main');
       }
@@ -2475,11 +2495,21 @@ export default function App() {
 
       ws.onopen = () => {
         console.log("WebSocket connected");
+        setWsConnected(true);
       };
 
       ws.onmessage = (event) => {
         try {
           const message = JSON.parse(event.data);
+          if (message.type === 'chat:presence') {
+            setOnlineCount(Number(message.data?.onlineCount) || 1);
+            return;
+          }
+          if (message.type === 'chat:message' || message.type === 'chat:like') {
+            chatSeqRef.current += 1;
+            setLastChatEvent({ type: message.type, data: message.data, seq: chatSeqRef.current });
+            return;
+          }
           if (message.type === 'INIT' || message.type === 'UPDATE' || message.type === 'API_LEAGUES') {
             setLastUpdated(() => {
               const thaiNow = getThaiDate();
@@ -2595,6 +2625,7 @@ export default function App() {
 
       ws.onclose = () => {
         console.log("WebSocket disconnected, reconnecting...");
+        setWsConnected(false);
         reconnectTimer = setTimeout(connect, 3000);
       };
 
@@ -2795,6 +2826,7 @@ export default function App() {
         const getMarketGroup = (t: BetType) => {
           if (t === 'home' || t === 'away') return 'hdp';
           if (t === 'over' || t === 'under') return 'ou';
+          if (t === 'corner_home' || t === 'corner_away') return 'corners_hdp';
           if (t === 'corner_over' || t === 'corner_under') return 'corners';
           if (t === 'card_over' || t === 'card_under') return 'cards';
           return 'other';
@@ -2899,6 +2931,11 @@ export default function App() {
       } else {
         next.delete(matchId);
         toast.info(lang === 'th' ? 'ยกเลิกการติดตามแมตช์นี้แล้ว' : 'Unsubscribed from match');
+      }
+      try {
+        localStorage.setItem('subscribed_matches_v1', JSON.stringify(Array.from(next)));
+      } catch {
+        // Ignore storage errors
       }
       return next;
     });
@@ -3144,6 +3181,19 @@ export default function App() {
             setActiveView('main');
           }}
           onSelectMatchForStats={(m) => setStatsModalMatch(m)}
+        />
+      );
+      case 'community': return (
+        <CommunityPunditHub
+          leagues={leagues}
+          currentUser={currentUser}
+          lang={lang}
+          onBetClick={handleBetClick}
+          isSelected={isSelected}
+          onOpenStats={(m) => setStatsModalMatch(m)}
+          wsConnected={wsConnected}
+          onlineCount={onlineCount}
+          lastChatEvent={lastChatEvent}
         />
       );
       case 'matchDetail': return selectedMatch ? (
@@ -3575,6 +3625,7 @@ export default function App() {
               {sidebarItems.map(item => {
                 const isItemActive =
                   (item.id === 'ufabet' && activeView === 'ufabet') ||
+                  (item.id === 'community' && activeView === 'community') ||
                   (item.id === 'casino' && activeView === 'casino') ||
                   (item.id === 'games' && activeView === 'games') ||
                   (item.id === 'analysis' && activeView === 'analysis') ||
@@ -3582,7 +3633,7 @@ export default function App() {
                   (item.id === 'basketball' && activeView === 'providers' && selectedCatalogSportId === 3) ||
                   (item.id === 'tennis' && activeView === 'providers' && selectedCatalogSportId === 4) ||
                   (item.id === 'esports' && activeView === 'providers' && selectedCatalogSportId === 40) ||
-                  (!['ufabet', 'casino', 'games', 'analysis', 'providers', 'basketball', 'tennis', 'esports'].includes(item.id) && activeView === 'main' && activeSport === item.id);
+                  (!['ufabet', 'community', 'casino', 'games', 'analysis', 'providers', 'basketball', 'tennis', 'esports'].includes(item.id) && activeView === 'main' && activeSport === item.id);
                 return (
                   <button
                     key={item.id}
@@ -3590,6 +3641,9 @@ export default function App() {
                       if (item.id === 'ufabet') {
                         setCurrentView('main');
                         setActiveView('ufabet');
+                      } else if (item.id === 'community') {
+                        setCurrentView('main');
+                        setActiveView('community');
                       } else if (item.id === 'casino') {
                         setCasinoInitialProvider('all');
                         setActiveView('casino');
@@ -3723,6 +3777,13 @@ export default function App() {
                   className={`h-8 px-3 text-xs font-black rounded-md transition-all whitespace-nowrap shrink-0 ${activeView === 'analysis' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-800 dark:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-800'}`}
                 >
                   📰 {lang === 'th' ? 'วิเคราะห์บอล' : 'Analysis'}
+                </button>
+                <button 
+                  onClick={() => setActiveView('community')} 
+                  className={`h-8 px-3 text-xs font-black rounded-md transition-all whitespace-nowrap shrink-0 flex items-center gap-1 ${activeView === 'community' ? 'bg-amber-400 text-slate-950 shadow-sm' : 'bg-amber-400/10 text-amber-700 dark:text-amber-300 hover:bg-amber-400/20'}`}
+                >
+                  <MessageSquare size={12} />
+                  <span>{lang === 'th' ? 'คอมมูนิตี้ & เซียน 90s' : 'Community & 90s AI'}</span>
                 </button>
                 <button 
                   onClick={() => setActiveView('providers')} 
@@ -3963,6 +4024,7 @@ export default function App() {
                               const cornersOu = match.cornersOu || '9.5';
                               const cornersOverOdds = match.cornersOverOdds || Number((((parseFloat(match.overOdds as any) || 1.90) * 0.98)).toFixed(2));
                               const cornersUnderOdds = match.cornersUnderOdds || Number((((parseFloat(match.underOdds as any) || 1.90) * 0.96)).toFixed(2));
+                              const { cornersHdp, cornersHomeOdds, cornersAwayOdds } = deriveCornerHandicap(match);
                               const cardsOu = match.cardsOu || '3.5';
                               const cardsOverOdds = match.cardsOverOdds || 1.88;
                               const cardsUnderOdds = match.cardsUnderOdds || 1.92;
@@ -4029,6 +4091,7 @@ export default function App() {
                                               <Star size={10} fill={favorites.includes(match.home) ? "currentColor" : "none"} />
                                             </button>
                                           </div>
+                                          <MatchFormSparkline teamName={match.home} isFavorite={match.isHomeFavorite} />
                                         </div>
 
                                         <div className="flex items-center justify-between gap-1.5">
@@ -4056,6 +4119,7 @@ export default function App() {
                                               <Star size={10} fill={favorites.includes(match.away) ? "currentColor" : "none"} />
                                             </button>
                                           </div>
+                                          <MatchFormSparkline teamName={match.away} isFavorite={match.isAwayFavorite} />
                                         </div>
                                       </div>
 
@@ -4085,6 +4149,17 @@ export default function App() {
                                           </button>
                                         </div>
                                         <div className="flex items-center gap-1 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); setExpandedStatsMatchId((prev) => prev === match.id ? null : match.id); }}
+                                            className={`px-1.5 py-0.5 rounded font-bold text-[9px] flex items-center gap-0.5 transition-colors ${
+                                              expandedStatsMatchId === match.id
+                                                ? 'bg-blue-600 text-white'
+                                                : 'bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 hover:text-white text-slate-600 dark:text-slate-300'
+                                            }`}
+                                          >
+                                            <Activity size={9} /> {lang === 'th' ? 'ครองบอล' : 'Stats'}
+                                          </button>
                                           <button 
                                             onClick={(e) => { e.stopPropagation(); setStatsModalMatch(match); }}
                                             className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-blue-600 hover:text-white text-slate-600 dark:text-slate-300 font-bold text-[9px] flex items-center gap-0.5"
@@ -4214,179 +4289,316 @@ export default function App() {
                                     </div>
                                   </div>
 
-                                  {/* --- MOBILE & TABLET VIEW (Ultra Compact Asian Sportsbook Layout) --- */}
-                                  <div className="md:hidden flex flex-col relative z-10 border-b border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900">
-                                    {/* Mobile Match Info Bar */}
-                                    <div className="px-2.5 py-1.5 bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
-                                      <div className="flex items-center gap-1.5 shrink-0">
-                                        <span className="font-mono text-xs font-black text-slate-900 dark:text-white">{match.time}</span>
+                                  {/* --- MOBILE & TABLET VIEW (Clean 2-Row Match Card + Corner HDP/O-U Toggles) --- */}
+                                  <div className="md:hidden flex flex-col relative z-10 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                                    {/* Top Match Status & Quick Action Bar */}
+                                    <div className="px-3 py-1.5 bg-slate-50/90 dark:bg-slate-800/50 border-b border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="font-mono tabular-nums text-xs font-black text-slate-900 dark:text-white">
+                                          {match.time}
+                                        </span>
                                         {match.isLive ? (
-                                          <span className="font-mono text-[9px] font-black bg-red-600 text-white px-1.5 py-0.2 rounded animate-pulse">
-                                            LIVE {match.minute}'
+                                          <span className="font-mono tabular-nums text-[10px] font-black bg-red-600 text-white px-1.5 py-0.5 rounded inline-flex items-center gap-1">
+                                            <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
+                                            {match.minute}'
                                           </span>
                                         ) : match.isFinished ? (
-                                          <span className="font-mono text-[9px] font-black bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 px-1 rounded">FT</span>
-                                        ) : null}
-                                        {(match.isLive || match.isFinished) && match.score && (
-                                          <span className="font-mono text-xs font-black text-blue-600 dark:text-sky-400 bg-blue-100/70 dark:bg-slate-900 px-1 rounded">
+                                          <span className="font-mono text-[10px] font-black bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 px-1.5 py-0.5 rounded">
+                                            FT
+                                          </span>
+                                        ) : (
+                                          <span className="text-[10px] font-bold text-slate-400">
+                                            {lang === 'th' ? 'รอเตะ' : 'PRE'}
+                                          </span>
+                                        )}
+                                        {(match.isLive || match.isFinished) && match.score && match.score !== 'VS' && (
+                                          <span className="font-mono tabular-nums text-xs font-black text-blue-700 dark:text-sky-300 bg-blue-500/10 border border-blue-500/20 px-1.5 py-0.5 rounded">
                                             {match.score}
                                           </span>
                                         )}
                                       </div>
 
-                                      <div className="flex-1 px-2 truncate text-center flex items-center justify-center gap-1 min-w-0">
-                                        <TeamLogo name={match.home} fallbackUrl={match.homeLogo} className="w-3.5 h-3.5 shrink-0" />
-                                        <span className={`text-[11px] truncate ${match.isHomeFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold'}`}>
-                                          {match.home}
-                                        </span>
-                                        <span className="text-[10px] text-slate-400 mx-0.5 shrink-0">vs</span>
-                                        <span className={`text-[11px] truncate ${match.isAwayFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold'}`}>
-                                          {match.away}
-                                        </span>
-                                        <TeamLogo name={match.away} fallbackUrl={match.awayLogo} className="w-3.5 h-3.5 shrink-0" />
-                                      </div>
-
                                       <div className="flex items-center gap-1 shrink-0">
-                                        <button 
-                                          onClick={(e) => { e.stopPropagation(); setStatsModalMatch(match); }}
-                                          className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-600 dark:text-amber-400 border border-amber-400/30"
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setExpandedStatsMatchId((prev) => prev === match.id ? null : match.id);
+                                          }}
+                                          className={`px-2 py-1 rounded text-[10px] font-black border transition-colors inline-flex items-center gap-1 ${
+                                            expandedStatsMatchId === match.id
+                                              ? 'bg-blue-600 text-white border-blue-500'
+                                              : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                          }`}
+                                          aria-label={lang === 'th' ? 'ดูสถิติในหน้า' : 'Inline Stats'}
                                         >
-                                          💡 TIP
+                                          <Activity size={11} />
+                                          <span>{lang === 'th' ? 'สถิติ' : 'Stats'}</span>
                                         </button>
-                                        <button 
-                                          onClick={(e) => { e.stopPropagation(); setH2hMatch({home: match.home, away: match.away}); }}
-                                          className="p-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-blue-500"
+                                        <button
+                                          type="button"
+                                          onClick={(e) => { e.stopPropagation(); setStatsModalMatch(match); }}
+                                          className="px-2 py-1 rounded bg-amber-400/15 text-amber-700 dark:text-amber-300 border border-amber-400/30 text-[10px] font-black"
                                         >
-                                          <BarChart3 size={11} />
+                                          TIP
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => { e.stopPropagation(); setH2hMatch({ home: match.home, away: match.away }); }}
+                                          className="px-2 py-1 rounded bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-[10px] font-bold"
+                                          aria-label="H2H"
+                                        >
+                                          H2H
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => { e.stopPropagation(); toggleSubscription(match.id); }}
+                                          className={`p-1.5 rounded border transition-colors ${
+                                            subscribedMatches.has(match.id)
+                                              ? 'bg-blue-600/10 border-blue-500/30 text-blue-600 dark:text-sky-400'
+                                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400'
+                                          }`}
+                                          aria-label={lang === 'th' ? 'แจ้งเตือนแมตช์' : 'Notify me'}
+                                        >
+                                          <Bell size={11} fill={subscribedMatches.has(match.id) ? 'currentColor' : 'none'} />
                                         </button>
                                       </div>
                                     </div>
 
-                                    {/* Mobile Live Meta Strip: ราคาอะไรต่อ & เตะมุมสด */}
-                                    <div className="px-2.5 py-1 bg-slate-100/70 dark:bg-slate-950/50 border-b border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[10px]">
+                                    {/* Two-Row Team Stack with Crests + Form SVG Sparklines */}
+                                    <div className="px-3 py-2 space-y-1.5">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                                          <TeamLogo name={match.home} fallbackUrl={match.homeLogo} className="w-5 h-5 shrink-0" />
+                                          <span className={`text-[13px] truncate ${
+                                            match.isHomeFavorite
+                                              ? 'text-red-600 dark:text-red-400 font-black'
+                                              : 'text-sky-600 dark:text-sky-300 font-bold'
+                                          }`}>
+                                            {match.home}
+                                          </span>
+                                          <span className={`text-[9px] font-black px-1 py-0.2 rounded shrink-0 ${
+                                            match.isHomeFavorite
+                                              ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20'
+                                              : 'bg-sky-500/10 text-sky-600 dark:text-sky-300 border border-sky-400/20'
+                                          }`}>
+                                            {match.isHomeFavorite ? `ต่อ ${match.hdp}` : `รอง ${match.hdp}`}
+                                          </span>
+                                        </div>
+                                        <MatchFormSparkline teamName={match.home} isFavorite={match.isHomeFavorite} />
+                                      </div>
+
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                                          <TeamLogo name={match.away} fallbackUrl={match.awayLogo} className="w-5 h-5 shrink-0" />
+                                          <span className={`text-[13px] truncate ${
+                                            match.isAwayFavorite
+                                              ? 'text-red-600 dark:text-red-400 font-black'
+                                              : 'text-sky-600 dark:text-sky-300 font-bold'
+                                          }`}>
+                                            {match.away}
+                                          </span>
+                                          <span className={`text-[9px] font-black px-1 py-0.2 rounded shrink-0 ${
+                                            match.isAwayFavorite
+                                              ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20'
+                                              : 'bg-sky-500/10 text-sky-600 dark:text-sky-300 border border-sky-400/20'
+                                          }`}>
+                                            {match.isAwayFavorite ? `ต่อ ${match.hdp}` : `รอง ${match.hdp}`}
+                                          </span>
+                                        </div>
+                                        <MatchFormSparkline teamName={match.away} isFavorite={match.isAwayFavorite} />
+                                      </div>
+                                    </div>
+
+                                    {/* Meta Strip: Favorite Line + Corner Stats */}
+                                    <div className="px-3 py-1 bg-slate-50/80 dark:bg-slate-950/40 border-y border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[10px]">
                                       <span className={`font-black truncate ${
                                         (match.isHomeFavorite || match.isAwayFavorite)
                                           ? 'text-red-600 dark:text-red-400'
-                                          : 'text-sky-500 dark:text-sky-300'
+                                          : 'text-sky-600 dark:text-sky-300'
                                       }`}>
                                         {favSideLabel}
                                       </span>
                                       <span className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
-                                        <Flag size={9} />
+                                        <Flag size={10} />
                                         {match.isLive
-                                          ? (lang === 'th' ? `มุม ${liveStats.homeCorners}-${liveStats.awayCorners} · สูง/ต่ำ ${cornersOu}` : `CK ${liveStats.homeCorners}-${liveStats.awayCorners} · O/U ${cornersOu}`)
-                                          : (lang === 'th' ? `เตะมุม ${cornersOu}` : `CK ${cornersOu}`)}
+                                          ? (lang === 'th' ? `มุม ${liveStats.homeCorners}-${liveStats.awayCorners} · HDP ${cornersHdp} · O/U ${cornersOu}` : `CK ${liveStats.homeCorners}-${liveStats.awayCorners} · O/U ${cornersOu}`)
+                                          : (lang === 'th' ? `เตะมุม HDP ${cornersHdp} · O/U ${cornersOu}` : `CK HDP ${cornersHdp} · O/U ${cornersOu}`)}
                                       </span>
                                     </div>
 
-                                    {/* Mobile 4-Market Grid (HDP | O/U | เตะมุม | ใบเตือน) */}
-                                    <div className="p-1.5 grid grid-cols-4 gap-1 text-[9px] font-bold bg-white dark:bg-slate-900">
-                                      {/* 1. HDP */}
+                                    {/* Primary Markets: Clean 2-Column Touch Grid (HDP | O/U) */}
+                                    <div className="px-2.5 pt-2 pb-1.5 grid grid-cols-2 gap-1.5">
                                       <div className="space-y-1">
-                                        <div className="text-[8px] font-black text-slate-400 uppercase text-center tracking-tighter">HDP {match.hdp}</div>
-                                        <button 
-                                          onClick={() => handleBetClick(match, 'home', match.homeOdds, match.home, `HDP ${match.hdp}`)}
-                                          className={`w-full py-1 px-1 rounded border text-center transition-all ${
-                                            isSelected(match.id, 'home') 
-                                              ? 'bg-blue-600 border-blue-500 text-white shadow-xs' 
-                                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                                          }`}
-                                        >
-                                          <div className={`truncate text-[8px] ${!isSelected(match.id, 'home') ? (match.isHomeFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold') : ''}`}>{match.isHomeFavorite ? `ต่อ ${match.hdp}` : `รอง ${match.hdp}`}</div>
-                                          <div className="font-mono font-black text-[10px]">@{match.homeOdds}</div>
-                                        </button>
-                                        <button 
-                                          onClick={() => handleBetClick(match, 'away', match.awayOdds, match.away, `HDP ${match.hdp}`)}
-                                          className={`w-full py-1 px-1 rounded border text-center transition-all ${
-                                            isSelected(match.id, 'away') 
-                                              ? 'bg-blue-600 border-blue-500 text-white shadow-xs' 
-                                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                                          }`}
-                                        >
-                                          <div className={`truncate text-[8px] ${!isSelected(match.id, 'away') ? (match.isAwayFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold') : ''}`}>{match.isAwayFavorite ? `ต่อ ${match.hdp}` : `รอง ${match.hdp}`}</div>
-                                          <div className="font-mono font-black text-[10px]">@{match.awayOdds}</div>
-                                        </button>
+                                        <div className="text-[9px] font-black text-slate-400 uppercase px-0.5 flex items-center justify-between">
+                                          <span>{lang === 'th' ? 'แฮนดิแคป' : 'FT. HDP'}</span>
+                                          <span className="font-mono text-slate-600 dark:text-slate-300">{match.hdp}</span>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBetClick(match, 'home', match.homeOdds, match.home, `HDP ${match.hdp}`)}
+                                            className={`min-h-[40px] px-1.5 py-1 rounded-md border flex flex-col items-center justify-center transition-all active:scale-95 ${
+                                              isSelected(match.id, 'home')
+                                                ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
+                                                : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'
+                                            }`}
+                                          >
+                                            <span className={`text-[9px] truncate max-w-full ${!isSelected(match.id, 'home') ? (match.isHomeFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-600 dark:text-sky-300 font-bold') : 'text-white/90 font-bold'}`}>
+                                              {match.isHomeFavorite ? `ต่อ ${match.hdp}` : `รอง ${match.hdp}`}
+                                            </span>
+                                            <span className="font-mono font-black text-[11px] tabular-nums">{match.homeOdds}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBetClick(match, 'away', match.awayOdds, match.away, `HDP ${match.hdp}`)}
+                                            className={`min-h-[40px] px-1.5 py-1 rounded-md border flex flex-col items-center justify-center transition-all active:scale-95 ${
+                                              isSelected(match.id, 'away')
+                                                ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
+                                                : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'
+                                            }`}
+                                          >
+                                            <span className={`text-[9px] truncate max-w-full ${!isSelected(match.id, 'away') ? (match.isAwayFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-600 dark:text-sky-300 font-bold') : 'text-white/90 font-bold'}`}>
+                                              {match.isAwayFavorite ? `ต่อ ${match.hdp}` : `รอง ${match.hdp}`}
+                                            </span>
+                                            <span className="font-mono font-black text-[11px] tabular-nums">{match.awayOdds}</span>
+                                          </button>
+                                        </div>
                                       </div>
 
-                                      {/* 2. O/U */}
                                       <div className="space-y-1">
-                                        <div className="text-[8px] font-black text-slate-400 uppercase text-center tracking-tighter">O/U {match.ou}</div>
-                                        <button 
-                                          onClick={() => handleBetClick(match, 'over', match.overOdds, `สูง ${match.ou}`, `O/U ${match.ou}`)}
-                                          className={`w-full py-1 px-1 rounded border text-center transition-all ${
-                                            isSelected(match.id, 'over') 
-                                              ? 'bg-blue-600 border-blue-500 text-white shadow-xs' 
-                                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                                          }`}
-                                        >
-                                          <div className="text-[8px]">สูง {match.ou}</div>
-                                          <div className="font-mono font-black text-[10px]">@{match.overOdds}</div>
-                                        </button>
-                                        <button 
-                                          onClick={() => handleBetClick(match, 'under', match.underOdds, `ต่ำ ${match.ou}`, `O/U ${match.ou}`)}
-                                          className={`w-full py-1 px-1 rounded border text-center transition-all ${
-                                            isSelected(match.id, 'under') 
-                                              ? 'bg-blue-600 border-blue-500 text-white shadow-xs' 
-                                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                                          }`}
-                                        >
-                                          <div className="text-[8px]">ต่ำ {match.ou}</div>
-                                          <div className="font-mono font-black text-[10px]">@{match.underOdds}</div>
-                                        </button>
+                                        <div className="text-[9px] font-black text-slate-400 uppercase px-0.5 flex items-center justify-between">
+                                          <span>{lang === 'th' ? 'สูง / ต่ำ' : 'FT. O/U'}</span>
+                                          <span className="font-mono text-slate-600 dark:text-slate-300">{match.ou}</span>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBetClick(match, 'over', match.overOdds, lang === 'th' ? `สูง ${match.ou}` : `Over ${match.ou}`, `O/U ${match.ou}`)}
+                                            className={`min-h-[40px] px-1.5 py-1 rounded-md border flex flex-col items-center justify-center transition-all active:scale-95 ${
+                                              isSelected(match.id, 'over')
+                                                ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
+                                                : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'
+                                            }`}
+                                          >
+                                            <span className="text-[9px] opacity-80 font-bold">สูง {match.ou}</span>
+                                            <span className="font-mono font-black text-[11px] tabular-nums">{match.overOdds}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBetClick(match, 'under', match.underOdds, lang === 'th' ? `ต่ำ ${match.ou}` : `Under ${match.ou}`, `O/U ${match.ou}`)}
+                                            className={`min-h-[40px] px-1.5 py-1 rounded-md border flex flex-col items-center justify-center transition-all active:scale-95 ${
+                                              isSelected(match.id, 'under')
+                                                ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
+                                                : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'
+                                            }`}
+                                          >
+                                            <span className="text-[9px] opacity-80 font-bold">ต่ำ {match.ou}</span>
+                                            <span className="font-mono font-black text-[11px] tabular-nums">{match.underOdds}</span>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Quick-Select Corner Handicap & Corner Over/Under + Cards Row (Directly synced with BetSlip) */}
+                                    <div className="px-2.5 pb-2.5 grid grid-cols-3 gap-1.5 text-[9px] font-bold">
+                                      {/* Corner Handicap Quick Toggles */}
+                                      <div className="space-y-1">
+                                        <div className="text-[8px] font-black text-emerald-600 dark:text-emerald-400 uppercase px-0.5 truncate">
+                                          {lang === 'th' ? `มุม HDP ${cornersHdp}` : `CK HDP ${cornersHdp}`}
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBetClick(match, 'corner_home', cornersHomeOdds, lang === 'th' ? `เตะมุม ${match.home} (-${cornersHdp})` : `Corners ${match.home} (-${cornersHdp})`, `Corners HDP ${cornersHdp}`)}
+                                            className={`py-1 px-1 rounded border text-center transition-all active:scale-95 ${
+                                              isSelected(match.id, 'corner_home')
+                                                ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs'
+                                                : 'bg-emerald-500/5 dark:bg-slate-800/60 border-emerald-500/20 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                            }`}
+                                          >
+                                            <div className="text-[8px] opacity-80 truncate">เจ้าบ้าน</div>
+                                            <div className="font-mono font-black text-[10px]">{cornersHomeOdds.toFixed(2)}</div>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBetClick(match, 'corner_away', cornersAwayOdds, lang === 'th' ? `เตะมุม ${match.away} (+${cornersHdp})` : `Corners ${match.away} (+${cornersHdp})`, `Corners HDP ${cornersHdp}`)}
+                                            className={`py-1 px-1 rounded border text-center transition-all active:scale-95 ${
+                                              isSelected(match.id, 'corner_away')
+                                                ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs'
+                                                : 'bg-emerald-500/5 dark:bg-slate-800/60 border-emerald-500/20 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                            }`}
+                                          >
+                                            <div className="text-[8px] opacity-80 truncate">ทีมเยือน</div>
+                                            <div className="font-mono font-black text-[10px]">{cornersAwayOdds.toFixed(2)}</div>
+                                          </button>
+                                        </div>
                                       </div>
 
-                                      {/* 3. เตะมุม */}
+                                      {/* Corner Over/Under Quick Toggles */}
                                       <div className="space-y-1">
-                                        <div className="text-[8px] font-black text-slate-400 uppercase text-center tracking-tighter">เตะมุม {cornersOu}</div>
-                                        <button 
-                                          onClick={() => handleBetClick(match, 'corner_over', cornersOverOdds, `เตะมุม สูง ${cornersOu}`, `Corners O/U ${cornersOu}`)}
-                                          className={`w-full py-1 px-1 rounded border text-center transition-all ${
-                                            isSelected(match.id, 'corner_over') 
-                                              ? 'bg-blue-600 border-blue-500 text-white shadow-xs' 
-                                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                                          }`}
-                                        >
-                                          <div className="text-[8px]">มุมสูง {cornersOu}</div>
-                                          <div className="font-mono font-black text-[10px]">@{cornersOverOdds.toFixed(2)}</div>
-                                        </button>
-                                        <button 
-                                          onClick={() => handleBetClick(match, 'corner_under', cornersUnderOdds, `เตะมุม ต่ำ ${cornersOu}`, `Corners O/U ${cornersOu}`)}
-                                          className={`w-full py-1 px-1 rounded border text-center transition-all ${
-                                            isSelected(match.id, 'corner_under') 
-                                              ? 'bg-blue-600 border-blue-500 text-white shadow-xs' 
-                                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                                          }`}
-                                        >
-                                          <div className="text-[8px]">มุมต่ำ {cornersOu}</div>
-                                          <div className="font-mono font-black text-[10px]">@{cornersUnderOdds.toFixed(2)}</div>
-                                        </button>
+                                        <div className="text-[8px] font-black text-blue-600 dark:text-sky-400 uppercase px-0.5 truncate">
+                                          {lang === 'th' ? `มุม O/U ${cornersOu}` : `CK O/U ${cornersOu}`}
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBetClick(match, 'corner_over', cornersOverOdds, lang === 'th' ? `เตะมุม สูง ${cornersOu}` : `Corners Over ${cornersOu}`, `Corners O/U ${cornersOu}`)}
+                                            className={`py-1 px-1 rounded border text-center transition-all active:scale-95 ${
+                                              isSelected(match.id, 'corner_over')
+                                                ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
+                                                : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                            }`}
+                                          >
+                                            <div className="text-[8px] opacity-80">มุมสูง</div>
+                                            <div className="font-mono font-black text-[10px]">{cornersOverOdds.toFixed(2)}</div>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBetClick(match, 'corner_under', cornersUnderOdds, lang === 'th' ? `เตะมุม ต่ำ ${cornersOu}` : `Corners Under ${cornersOu}`, `Corners O/U ${cornersOu}`)}
+                                            className={`py-1 px-1 rounded border text-center transition-all active:scale-95 ${
+                                              isSelected(match.id, 'corner_under')
+                                                ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
+                                                : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                            }`}
+                                          >
+                                            <div className="text-[8px] opacity-80">มุมต่ำ</div>
+                                            <div className="font-mono font-black text-[10px]">{cornersUnderOdds.toFixed(2)}</div>
+                                          </button>
+                                        </div>
                                       </div>
 
-                                      {/* 4. ใบเตือน */}
+                                      {/* Cards O/U Quick Toggles */}
                                       <div className="space-y-1">
-                                        <div className="text-[8px] font-black text-slate-400 uppercase text-center tracking-tighter">ใบเตือน {cardsOu}</div>
-                                        <button 
-                                          onClick={() => handleBetClick(match, 'card_over', cardsOverOdds, `ใบเตือน สูง ${cardsOu}`, `Cards O/U ${cardsOu}`)}
-                                          className={`w-full py-1 px-1 rounded border text-center transition-all ${
-                                            isSelected(match.id, 'card_over') 
-                                              ? 'bg-blue-600 border-blue-500 text-white shadow-xs' 
-                                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                                          }`}
-                                        >
-                                          <div className="text-[8px]">บ.สูง</div>
-                                          <div className="font-mono font-black text-[10px]">@{cardsOverOdds.toFixed(2)}</div>
-                                        </button>
-                                        <button 
-                                          onClick={() => handleBetClick(match, 'card_under', cardsUnderOdds, `ใบเตือน ต่ำ ${cardsOu}`, `Cards O/U ${cardsOu}`)}
-                                          className={`w-full py-1 px-1 rounded border text-center transition-all ${
-                                            isSelected(match.id, 'card_under') 
-                                              ? 'bg-blue-600 border-blue-500 text-white shadow-xs' 
-                                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                                          }`}
-                                        >
-                                          <div className="text-[8px]">บ.ต่ำ</div>
-                                          <div className="font-mono font-black text-[10px]">@{cardsUnderOdds.toFixed(2)}</div>
-                                        </button>
+                                        <div className="text-[8px] font-black text-amber-600 dark:text-amber-400 uppercase px-0.5 truncate">
+                                          {lang === 'th' ? `ใบเตือน ${cardsOu}` : `Cards ${cardsOu}`}
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBetClick(match, 'card_over', cardsOverOdds, lang === 'th' ? `ใบเตือน สูง ${cardsOu}` : `Cards Over ${cardsOu}`, `Cards O/U ${cardsOu}`)}
+                                            className={`py-1 px-1 rounded border text-center transition-all active:scale-95 ${
+                                              isSelected(match.id, 'card_over')
+                                                ? 'bg-amber-600 border-amber-500 text-white shadow-xs'
+                                                : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                            }`}
+                                          >
+                                            <div className="text-[8px] opacity-80">บ.สูง</div>
+                                            <div className="font-mono font-black text-[10px]">{cardsOverOdds.toFixed(2)}</div>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleBetClick(match, 'card_under', cardsUnderOdds, lang === 'th' ? `ใบเตือน ต่ำ ${cardsOu}` : `Cards Under ${cardsOu}`, `Cards O/U ${cardsOu}`)}
+                                            className={`py-1 px-1 rounded border text-center transition-all active:scale-95 ${
+                                              isSelected(match.id, 'card_under')
+                                                ? 'bg-amber-600 border-amber-500 text-white shadow-xs'
+                                                : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                            }`}
+                                          >
+                                            <div className="text-[8px] opacity-80">บ.ต่ำ</div>
+                                            <div className="font-mono font-black text-[10px]">{cardsUnderOdds.toFixed(2)}</div>
+                                          </button>
+                                        </div>
                                       </div>
                                     </div>
                                   </div>
@@ -4743,6 +4955,14 @@ export default function App() {
               <div className="grid grid-cols-3 gap-2 pt-1">
                 <button
                   type="button"
+                  onClick={() => { setMobileMenuOpen(false); setCurrentView('main'); setActiveView('community'); }}
+                  className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 flex flex-col items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300"
+                >
+                  <MessageSquare size={16} className="text-amber-500" />
+                  <span>{lang === 'th' ? 'แชท & เซียน 90s' : '90s Chat'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => { setMobileMenuOpen(false); setCurrentView('main'); setActiveView('providers'); }}
                   className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex flex-col items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-200"
                 >
@@ -4875,6 +5095,14 @@ export default function App() {
           </span>
         </button>
       </nav>
+
+      <UFABETAssistant
+        lang={lang}
+        onOpenCommunityHub={() => {
+          setCurrentView('main');
+          setActiveView('community');
+        }}
+      />
     </div>
   );
 }

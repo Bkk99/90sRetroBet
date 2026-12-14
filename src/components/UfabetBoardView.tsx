@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { TeamLogo, LeagueLogo } from './TeamLogo';
 import { getMatchPossessionStats } from './MatchPossessionMiniChart';
+import { MatchFormSparkline, deriveCornerHandicap } from './MatchFormSparkline';
 
 export interface UfabetMatch {
   id: string;
@@ -760,12 +761,15 @@ export function UfabetBoardView({
                     </div>
                   </div>
 
-                  {/* Mobile Compact 4-Column Odds Grid (Zero bulky horizontal overflow on phones) */}
+                  {/* Mobile Clean Match Cards with 5-Match Form Sparklines & Corner HDP/O-U Toggles */}
                   <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
                     {league.matches.map((match) => {
                       const cornersOu = match.cornersOu || '9.5';
                       const cornersOverVal = toProviderDecimal(match.cornersOverOdds || 1.88, 0.0);
                       const cornersUnderVal = toProviderDecimal(match.cornersUnderOdds || 1.92, 0.0);
+                      const { cornersHdp, cornersHomeOdds, cornersAwayOdds } = deriveCornerHandicap(match);
+                      const cornersHomeVal = toProviderDecimal(cornersHomeOdds, 0.0);
+                      const cornersAwayVal = toProviderDecimal(cornersAwayOdds, 0.0);
                       const cardsOu = match.cardsOu || '3.5';
                       const cardsOverVal = toProviderDecimal(match.cardsOverOdds || 1.88, 0.0);
                       const cardsUnderVal = toProviderDecimal(match.cardsUnderOdds || 1.92, 0.0);
@@ -778,51 +782,55 @@ export function UfabetBoardView({
                           : `เสมอ ${match.hdp}`;
 
                       return (
-                        <div key={match.id} className="match-item p-2.5 space-y-2">
+                        <div key={match.id} className="match-item p-3 space-y-2">
                           <div className="flex items-center justify-between gap-2 text-[11px]">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-mono font-bold text-slate-500 dark:text-slate-400 shrink-0">{match.time}</span>
+                              <span className="font-mono font-black text-slate-800 dark:text-slate-100 shrink-0">{match.time}</span>
                               {match.isLive && (
-                                <span className="font-mono text-[9px] font-black bg-red-600 text-white px-1.5 py-0.2 rounded">
+                                <span className="font-mono text-[9px] font-black bg-red-600 text-white px-1.5 py-0.5 rounded">
                                   {match.minute}' {match.score || ''}
                                 </span>
                               )}
                             </div>
-                            <span className="text-[9px] font-mono font-black text-blue-600 dark:text-sky-400 shrink-0">
-                              {activeProvider.shortCode} · {oddsFormat}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <TeamLogo name={match.home} fallbackUrl={match.homeLogo} className="w-4 h-4 shrink-0" />
-                                <span className={`text-xs truncate ${match.isHomeFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold'}`}>
-                                  {match.home}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <TeamLogo name={match.away} fallbackUrl={match.awayLogo} className="w-4 h-4 shrink-0" />
-                                <span className={`text-xs truncate ${match.isAwayFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold'}`}>
-                                  {match.away}
-                                </span>
-                              </div>
-                            </div>
                             <div className="flex items-center gap-1 shrink-0">
+                              <span className="text-[9px] font-mono font-black text-blue-600 dark:text-sky-400 mr-1">
+                                {activeProvider.shortCode} · {oddsFormat}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => onOpenStats(match)}
-                                className="px-2 py-1 rounded border border-amber-400/30 bg-amber-500/10 text-amber-600 dark:text-amber-300 text-[10px] font-bold"
+                                className="px-2 py-0.5 rounded border border-amber-400/30 bg-amber-500/10 text-amber-600 dark:text-amber-300 text-[10px] font-bold"
                               >
                                 สถิติ
                               </button>
                               <button
                                 type="button"
                                 onClick={() => onOpenH2H(match.home, match.away)}
-                                className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold"
+                                className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold"
                               >
                                 H2H
                               </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                <TeamLogo name={match.home} fallbackUrl={match.homeLogo} className="w-4 h-4 shrink-0" />
+                                <span className={`text-xs truncate ${match.isHomeFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold'}`}>
+                                  {match.home}
+                                </span>
+                              </div>
+                              <MatchFormSparkline teamName={match.home} isFavorite={match.isHomeFavorite} />
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                <TeamLogo name={match.away} fallbackUrl={match.awayLogo} className="w-4 h-4 shrink-0" />
+                                <span className={`text-xs truncate ${match.isAwayFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold'}`}>
+                                  {match.away}
+                                </span>
+                              </div>
+                              <MatchFormSparkline teamName={match.away} isFavorite={match.isAwayFavorite} />
                             </div>
                           </div>
 
@@ -832,98 +840,130 @@ export function UfabetBoardView({
                             </span>
                             <span className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
                               <Flag size={9} />
-                              {match.isLive ? `มุม ${liveStats.homeCorners}-${liveStats.awayCorners} · สูง/ต่ำ ${cornersOu}` : `เตะมุม ${cornersOu}`}
+                              {match.isLive ? `มุม ${liveStats.homeCorners}-${liveStats.awayCorners} · HDP ${cornersHdp} · O/U ${cornersOu}` : `มุม HDP ${cornersHdp} · O/U ${cornersOu}`}
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-4 gap-1">
-                            <button
-                              type="button"
-                              onClick={() => onBetClick(match, 'home', toProviderDecimal(match.homeOdds), match.home, `${pTag} HDP ${match.hdp}`)}
-                              className={`h-8 px-1 rounded border flex flex-col items-center justify-center text-[9px] font-bold ${
-                                isSelected(match.id, 'home') ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                              }`}
-                            >
-                              <span className={`truncate max-w-full ${!isSelected(match.id, 'home') ? (match.isHomeFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold') : 'opacity-90'}`}>
-                                {match.isHomeFavorite ? `ต่อ ${match.hdp}` : `รอง ${match.hdp}`}
-                              </span>
-                              <span className="font-mono font-black">{formatOdds(match.homeOdds)}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onBetClick(match, 'away', toProviderDecimal(match.awayOdds), match.away, `${pTag} HDP ${match.hdp}`)}
-                              className={`h-8 px-1 rounded border flex flex-col items-center justify-center text-[9px] font-bold ${
-                                isSelected(match.id, 'away') ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                              }`}
-                            >
-                              <span className={`truncate max-w-full ${!isSelected(match.id, 'away') ? (match.isAwayFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold') : 'opacity-90'}`}>
-                                {match.isAwayFavorite ? `ต่อ ${match.hdp}` : `รอง ${match.hdp}`}
-                              </span>
-                              <span className="font-mono font-black">{formatOdds(match.awayOdds)}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onBetClick(match, 'over', toProviderDecimal(match.overOdds), `สูง ${match.ou}`, `${pTag} O/U ${match.ou}`)}
-                              className={`h-8 px-1 rounded border flex flex-col items-center justify-center text-[9px] font-bold ${
-                                isSelected(match.id, 'over') ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                              }`}
-                            >
-                              <span className="opacity-75">สูง {match.ou}</span>
-                              <span className="font-mono font-black">{formatOdds(match.overOdds)}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onBetClick(match, 'under', toProviderDecimal(match.underOdds), `ต่ำ ${match.ou}`, `${pTag} O/U ${match.ou}`)}
-                              className={`h-8 px-1 rounded border flex flex-col items-center justify-center text-[9px] font-bold ${
-                                isSelected(match.id, 'under') ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                              }`}
-                            >
-                              <span className="opacity-75">ต่ำ {match.ou}</span>
-                              <span className="font-mono font-black">{formatOdds(match.underOdds)}</span>
-                            </button>
+                          {/* Primary 2-Column Touch Grid (HDP | O/U) */}
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <div className="grid grid-cols-2 gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onBetClick(match, 'home', toProviderDecimal(match.homeOdds), match.home, `${pTag} HDP ${match.hdp}`)}
+                                className={`min-h-[38px] px-1 rounded border flex flex-col items-center justify-center text-[9px] font-bold ${
+                                  isSelected(match.id, 'home') ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                <span className={`truncate max-w-full ${!isSelected(match.id, 'home') ? (match.isHomeFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold') : 'opacity-90'}`}>
+                                  {match.isHomeFavorite ? `ต่อ ${match.hdp}` : `รอง ${match.hdp}`}
+                                </span>
+                                <span className="font-mono font-black text-[11px]">{formatOdds(match.homeOdds)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onBetClick(match, 'away', toProviderDecimal(match.awayOdds), match.away, `${pTag} HDP ${match.hdp}`)}
+                                className={`min-h-[38px] px-1 rounded border flex flex-col items-center justify-center text-[9px] font-bold ${
+                                  isSelected(match.id, 'away') ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                <span className={`truncate max-w-full ${!isSelected(match.id, 'away') ? (match.isAwayFavorite ? 'text-red-600 dark:text-red-400 font-black' : 'text-sky-500 dark:text-sky-300 font-bold') : 'opacity-90'}`}>
+                                  {match.isAwayFavorite ? `ต่อ ${match.hdp}` : `รอง ${match.hdp}`}
+                                </span>
+                                <span className="font-mono font-black text-[11px]">{formatOdds(match.awayOdds)}</span>
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onBetClick(match, 'over', toProviderDecimal(match.overOdds), `สูง ${match.ou}`, `${pTag} O/U ${match.ou}`)}
+                                className={`min-h-[38px] px-1 rounded border flex flex-col items-center justify-center text-[9px] font-bold ${
+                                  isSelected(match.id, 'over') ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                <span className="opacity-75">สูง {match.ou}</span>
+                                <span className="font-mono font-black text-[11px]">{formatOdds(match.overOdds)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onBetClick(match, 'under', toProviderDecimal(match.underOdds), `ต่ำ ${match.ou}`, `${pTag} O/U ${match.ou}`)}
+                                className={`min-h-[38px] px-1 rounded border flex flex-col items-center justify-center text-[9px] font-bold ${
+                                  isSelected(match.id, 'under') ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                <span className="opacity-75">ต่ำ {match.ou}</span>
+                                <span className="font-mono font-black text-[11px]">{formatOdds(match.underOdds)}</span>
+                              </button>
+                            </div>
                           </div>
 
-                          <div className="grid grid-cols-4 gap-1">
-                            <button
-                              type="button"
-                              onClick={() => onBetClick(match, 'corner_over', cornersOverVal, `เตะมุม สูง ${cornersOu}`, `${pTag} Corners O/U ${cornersOu}`)}
-                              className={`h-7 px-1 rounded border flex items-center justify-between text-[9px] font-bold ${
-                                isSelected(match.id, 'corner_over') ? 'bg-blue-600 text-white border-blue-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-                              }`}
-                            >
-                              <span className="opacity-70">มุมO {cornersOu}</span>
-                              <span className="font-mono font-black">{formatOdds(cornersOverVal)}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onBetClick(match, 'corner_under', cornersUnderVal, `เตะมุม ต่ำ ${cornersOu}`, `${pTag} Corners O/U ${cornersOu}`)}
-                              className={`h-7 px-1 rounded border flex items-center justify-between text-[9px] font-bold ${
-                                isSelected(match.id, 'corner_under') ? 'bg-blue-600 text-white border-blue-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-                              }`}
-                            >
-                              <span className="opacity-70">มุมU {cornersOu}</span>
-                              <span className="font-mono font-black">{formatOdds(cornersUnderVal)}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onBetClick(match, 'card_over', cardsOverVal, `ใบเตือน สูง ${cardsOu}`, `${pTag} Cards O/U ${cardsOu}`)}
-                              className={`h-7 px-1 rounded border flex items-center justify-between text-[9px] font-bold ${
-                                isSelected(match.id, 'card_over') ? 'bg-blue-600 text-white border-blue-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-                              }`}
-                            >
-                              <span className="opacity-70">ใบO {cardsOu}</span>
-                              <span className="font-mono font-black">{formatOdds(cardsOverVal)}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onBetClick(match, 'card_under', cardsUnderVal, `ใบเตือน ต่ำ ${cardsOu}`, `${pTag} Cards O/U ${cardsOu}`)}
-                              className={`h-7 px-1 rounded border flex items-center justify-between text-[9px] font-bold ${
-                                isSelected(match.id, 'card_under') ? 'bg-blue-600 text-white border-blue-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-                              }`}
-                            >
-                              <span className="opacity-70">ใบU {cardsOu}</span>
-                              <span className="font-mono font-black">{formatOdds(cardsUnderVal)}</span>
-                            </button>
+                          {/* Corner Handicap + Corner O/U + Cards Quick Toggles */}
+                          <div className="grid grid-cols-3 gap-1 text-[9px] font-bold">
+                            <div className="grid grid-cols-2 gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => onBetClick(match, 'corner_home', cornersHomeVal, `เตะมุม ${match.home} (-${cornersHdp})`, `${pTag} Corners HDP ${cornersHdp}`)}
+                                className={`h-8 px-1 rounded border flex flex-col items-center justify-center ${
+                                  isSelected(match.id, 'corner_home') ? 'bg-emerald-600 text-white border-emerald-500' : 'bg-emerald-500/5 dark:bg-slate-900 border-emerald-500/20 dark:border-slate-800'
+                                }`}
+                              >
+                                <span className="text-[8px] opacity-80 truncate">มุมHDP เหย้า</span>
+                                <span className="font-mono font-black">{formatOdds(cornersHomeVal)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onBetClick(match, 'corner_away', cornersAwayVal, `เตะมุม ${match.away} (+${cornersHdp})`, `${pTag} Corners HDP ${cornersHdp}`)}
+                                className={`h-8 px-1 rounded border flex flex-col items-center justify-center ${
+                                  isSelected(match.id, 'corner_away') ? 'bg-emerald-600 text-white border-emerald-500' : 'bg-emerald-500/5 dark:bg-slate-900 border-emerald-500/20 dark:border-slate-800'
+                                }`}
+                              >
+                                <span className="text-[8px] opacity-80 truncate">มุมHDP เยือน</span>
+                                <span className="font-mono font-black">{formatOdds(cornersAwayVal)}</span>
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => onBetClick(match, 'corner_over', cornersOverVal, `เตะมุม สูง ${cornersOu}`, `${pTag} Corners O/U ${cornersOu}`)}
+                                className={`h-8 px-1 rounded border flex flex-col items-center justify-center ${
+                                  isSelected(match.id, 'corner_over') ? 'bg-blue-600 text-white border-blue-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                                }`}
+                              >
+                                <span className="text-[8px] opacity-75">มุมO {cornersOu}</span>
+                                <span className="font-mono font-black">{formatOdds(cornersOverVal)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onBetClick(match, 'corner_under', cornersUnderVal, `เตะมุม ต่ำ ${cornersOu}`, `${pTag} Corners O/U ${cornersOu}`)}
+                                className={`h-8 px-1 rounded border flex flex-col items-center justify-center ${
+                                  isSelected(match.id, 'corner_under') ? 'bg-blue-600 text-white border-blue-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                                }`}
+                              >
+                                <span className="text-[8px] opacity-75">มุมU {cornersOu}</span>
+                                <span className="font-mono font-black">{formatOdds(cornersUnderVal)}</span>
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => onBetClick(match, 'card_over', cardsOverVal, `ใบเตือน สูง ${cardsOu}`, `${pTag} Cards O/U ${cardsOu}`)}
+                                className={`h-8 px-1 rounded border flex flex-col items-center justify-center ${
+                                  isSelected(match.id, 'card_over') ? 'bg-amber-600 text-white border-amber-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                                }`}
+                              >
+                                <span className="text-[8px] opacity-75">ใบO {cardsOu}</span>
+                                <span className="font-mono font-black">{formatOdds(cardsOverVal)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onBetClick(match, 'card_under', cardsUnderVal, `ใบเตือน ต่ำ ${cardsOu}`, `${pTag} Cards O/U ${cardsOu}`)}
+                                className={`h-8 px-1 rounded border flex flex-col items-center justify-center ${
+                                  isSelected(match.id, 'card_under') ? 'bg-amber-600 text-white border-amber-500' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                                }`}
+                              >
+                                <span className="text-[8px] opacity-75">ใบU {cardsOu}</span>
+                                <span className="font-mono font-black">{formatOdds(cardsUnderVal)}</span>
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );

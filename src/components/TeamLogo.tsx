@@ -1,11 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import {
   getFootballLogoUrl,
   getLeagueLogoUrl,
   getLogoCandidateUrls,
-  resolveNormalizedTeamName,
 } from '../services/footballLogos';
-import { searchTeam, getTeamLogo } from '../services/sportService';
 
 interface TeamLogoProps {
   name: string;
@@ -19,9 +17,9 @@ interface CacheEntry {
   expiresAt: number;
 }
 
-const CACHE_STORAGE_KEY = 'retrobet_team_logo_cache_v3';
+const CACHE_STORAGE_KEY = 'retrobet_team_logo_cache_v4';
 const HIT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-const MISS_TTL_MS = 2 * 60 * 1000; // 2 minutes short retry TTL
+const MISS_TTL_MS = 60 * 1000; // 1 minute short retry TTL
 
 const memoryCache = new Map<string, CacheEntry>();
 const inFlightRequests = new Map<string, Promise<string[]>>();
@@ -123,10 +121,9 @@ async function resolveCandidateUrls(name: string, fallbackUrl?: string): Promise
 
     // Query backend logo resolver (SQLite + ESPN + RapidAPI + TheSportsDB)
     try {
-      const normalizedQuery = resolveNormalizedTeamName(name);
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(`/api/team-logo?name=${encodeURIComponent(normalizedQuery || name)}`, {
+      const res = await fetch(`/api/team-logo?name=${encodeURIComponent(name)}`, {
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
@@ -136,18 +133,6 @@ async function resolveCandidateUrls(name: string, fallbackUrl?: string): Promise
       }
     } catch {
       // Non-fatal
-    }
-
-    if (found.length === 0) {
-      try {
-        const entity = await searchTeam(name);
-        if (entity?.id) {
-          const sofaUrl = await getTeamLogo(entity.id);
-          addFound(sofaUrl);
-        }
-      } catch {
-        // Ignore RapidAPI errors
-      }
     }
 
     if (found.length === 0) {
@@ -185,16 +170,18 @@ function hashTeamName(name: string): number {
   return h;
 }
 
-/** Deterministic Club Shield Crest Emblem Fallback (never renders a broken image) */
+/** Deterministic Club Shield Crest Emblem Fallback (never renders a broken image or invisible gradient) */
 const ClubShieldFallback: React.FC<{ name: string; className: string }> = ({ name, className }) => {
+  const uid = useId().replace(/:/g, '');
   const clean = (name || 'FC').trim();
-  const words = clean.split(/\s+/).filter(Boolean);
+  const stripped = clean.replace(/\([^)]*\)/g, '').trim() || clean;
+  const words = stripped.split(/\s+/).filter(Boolean);
   const initials =
     words.length >= 2
       ? `${words[0][0] || ''}${words[1][0] || ''}`.toUpperCase()
-      : clean.slice(0, 2).toUpperCase() || 'FC';
+      : stripped.slice(0, 2).toUpperCase() || 'FC';
   const [primary, secondary] = SHIELD_PALETTES[hashTeamName(clean) % SHIELD_PALETTES.length];
-  const gradId = `shield-${hashTeamName(clean)}`;
+  const gradId = `shield-${hashTeamName(clean)}-${uid}`;
 
   return (
     <div
@@ -211,20 +198,24 @@ const ClubShieldFallback: React.FC<{ name: string; className: string }> = ({ nam
         </defs>
         <path
           d="M16 2 L28 6.5 V15.5 C28 22.8 22.8 28 16 30.2 C9.2 28 4 22.8 4 15.5 V6.5 Z"
-          fill={`url(#${gradId})`}
+          fill={primary}
           stroke="#ffffff"
-          strokeOpacity="0.85"
+          strokeOpacity="0.9"
           strokeWidth="1.6"
+        />
+        <path
+          d="M16 2 L28 6.5 V15.5 C28 22.8 22.8 28 16 30.2 C9.2 28 4 22.8 4 15.5 V6.5 Z"
+          fill={`url(#${gradId})`}
         />
         <text
           x="16"
           y="19.5"
           textAnchor="middle"
           fill="#ffffff"
-          fontSize="10.5"
+          fontSize="10.2"
           fontWeight="900"
           fontFamily="ui-sans-serif, system-ui, sans-serif"
-          letterSpacing="-0.5"
+          letterSpacing="-0.4"
         >
           {initials}
         </text>
@@ -295,27 +286,11 @@ export const TeamLogo: React.FC<TeamLogoProps> = ({
     }
   };
 
-  const handleError = async () => {
+  const handleError = () => {
     const nextIdx = candidateIdx + 1;
     if (nextIdx < candidates.length) {
       setCandidateIdx(nextIdx);
       return;
-    }
-
-    if (name && !candidates.some((u) => u.includes('sofascore.app'))) {
-      try {
-        const entity = await searchTeam(name);
-        if (entity?.id) {
-          const sofaUrl = await getTeamLogo(entity.id);
-          if (sofaUrl && !candidates.includes(sofaUrl)) {
-            setCandidates((prev) => [...prev, sofaUrl]);
-            setCandidateIdx(candidates.length);
-            return;
-          }
-        }
-      } catch {
-        // Fall through to deterministic club shield emblem
-      }
     }
 
     if (name) {

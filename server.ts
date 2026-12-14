@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { createServer as createViteServer } from "vite";
@@ -7,8 +8,10 @@ import https from "https";
 import * as cheerio from "cheerio";
 import Database from "better-sqlite3";
 import crypto from "crypto";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import * as sportService from "./src/services/sportService";
 import { seedLeoLogosToDatabase } from "./src/services/seedLeoLogos";
+import { resolveNormalizedTeamName, stripClubAffixes, getLogoCandidateUrls } from "./src/services/footballLogos";
 import SportsGameOdds from "sports-odds-api";
 
 // Database Setup
@@ -119,6 +122,23 @@ db.exec(`
     name TEXT UNIQUE NOT NULL,
     permissions TEXT NOT NULL -- JSON array of strings
   );
+
+  CREATE TABLE IF NOT EXISTS community_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_id TEXT NOT NULL DEFAULT 'general',
+    sender_id INTEGER,
+    sender_name TEXT NOT NULL,
+    sender_role TEXT DEFAULT 'member',
+    message TEXT NOT NULL,
+    match_id TEXT,
+    match_label TEXT,
+    pick_tag TEXT,
+    likes INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_community_messages_room_id
+    ON community_messages (room_id, id DESC);
 `);
 
 
@@ -215,6 +235,123 @@ function cacheDiscoveredTeamLogo(teamName: string, logoUrl?: string | null) {
       .run(cleanName, logoUrl);
   } catch {
     // Ignore DB insert conflict or lock
+  }
+}
+
+function resolveKnownTeamLogo(teamName: string): string | null {
+  if (!teamName || typeof teamName !== 'string') return null;
+  const cleanName = teamName.trim();
+  if (!cleanName) return null;
+
+  const normalizedEn = resolveNormalizedTeamName(cleanName);
+  const strippedClean = stripClubAffixes(cleanName) || cleanName;
+  const strippedEn = stripClubAffixes(normalizedEn) || normalizedEn;
+
+  const lookupNames = Array.from(new Set([cleanName, normalizedEn, strippedEn, strippedClean].filter((n) => n && n.length >= 2)));
+
+  for (const key of lookupNames) {
+    const cached = teamLogoCache.get(key);
+    if (cached) return cached;
+  }
+
+  for (const key of lookupNames) {
+    try {
+      const exactRow = db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) = LOWER(?) LIMIT 1").get(key) as any;
+      if (exactRow?.logo_url) {
+        teamLogoCache.set(cleanName, exactRow.logo_url);
+        return exactRow.logo_url;
+      }
+    } catch {
+      // Ignore DB lookup errors
+    }
+  }
+
+  const staticCandidates = getLogoCandidateUrls(cleanName);
+  if (staticCandidates.length > 0) {
+    teamLogoCache.set(cleanName, staticCandidates[0]);
+    return staticCandidates[0];
+  }
+
+  return null;
+}
+
+function hydrateLeagueMatchLogos(leagues: any[]) {
+  if (!Array.isArray(leagues)) return;
+  leagues.forEach((league) => {
+    (league.matches || []).forEach((m: any) => {
+      if (!m.homeLogo && m.home) {
+        const foundHome = resolveKnownTeamLogo(m.home);
+        if (foundHome) m.homeLogo = foundHome;
+      }
+      if (!m.awayLogo && m.away) {
+        const foundAway = resolveKnownTeamLogo(m.away);
+        if (foundAway) m.awayLogo = foundAway;
+      }
+    });
+  });
+}
+
+let isDiscoveringLogos = false;
+async function discoverMissingLogosInBackground(leagues: any[]) {
+  if (isDiscoveringLogos || !Array.isArray(leagues)) return;
+  isDiscoveringLogos = true;
+  try {
+    const missingMap = new Map<string, string>();
+    leagues.forEach((l) => {
+      (l.matches || []).forEach((m: any) => {
+        if (m.home && !m.homeLogo) missingMap.set(m.home, resolveNormalizedTeamName(m.home));
+        if (m.away && !m.awayLogo) missingMap.set(m.away, resolveNormalizedTeamName(m.away));
+      });
+    });
+
+    const entries = Array.from(missingMap.entries()).slice(0, 120);
+    for (let i = 0; i < entries.length; i += 6) {
+      const batch = entries.slice(i, i + 6);
+      await Promise.allSettled(
+        batch.map(async ([rawName, normalizedName]) => {
+          const queryName = stripClubAffixes(normalizedName) || normalizedName || rawName;
+          if (!queryName || /[\u0E00-\u0E7F]/.test(queryName) && queryName === rawName && rawName.length < 3) return;
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 4000);
+            const r = await fetch(`https://site.web.api.espn.com/apis/common/v3/search?query=${encodeURIComponent(queryName)}&limit=2&type=team&sport=soccer`, { signal: controller.signal });
+            clearTimeout(timer);
+            if (r.ok) {
+              const json: any = await r.json();
+              const firstTeam = json?.items?.[0];
+              const logo = firstTeam?.logos?.[0]?.href || firstTeam?.images?.[0]?.url || firstTeam?.logo || (firstTeam?.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${firstTeam.id}.png` : '');
+              if (logo && logo.startsWith('http')) {
+                cacheDiscoveredTeamLogo(rawName, logo);
+                if (normalizedName && normalizedName !== rawName) cacheDiscoveredTeamLogo(normalizedName, logo);
+                return;
+              }
+            }
+          } catch {
+            // Ignore transient ESPN errors
+          }
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 4000);
+            const tsdb = await fetch(`https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encodeURIComponent(queryName)}`, { signal: controller.signal });
+            clearTimeout(timer);
+            if (tsdb.ok) {
+              const data: any = await tsdb.json();
+              const badge = data?.teams?.[0]?.strBadge;
+              if (badge && badge.startsWith('http')) {
+                cacheDiscoveredTeamLogo(rawName, badge);
+                if (normalizedName && normalizedName !== rawName) cacheDiscoveredTeamLogo(normalizedName, badge);
+              }
+            }
+          } catch {
+            // Ignore transient TSDB errors
+          }
+        })
+      );
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    hydrateLeagueMatchLogos(leagues);
+  } finally {
+    isDiscoveringLogos = false;
   }
 }
 
@@ -1110,6 +1247,8 @@ async function fetchAllSportsData() {
           if (matchInExisting) {
             duplicateFound = true;
             if (!matchInExisting.sourcePath && pm.sourcePath) matchInExisting.sourcePath = pm.sourcePath;
+            if (!matchInExisting.homeLogo && pm.homeLogo) matchInExisting.homeLogo = pm.homeLogo;
+            if (!matchInExisting.awayLogo && pm.awayLogo) matchInExisting.awayLogo = pm.awayLogo;
             if ((!matchInExisting.score || matchInExisting.score === 'VS') && pm.score && pm.score !== 'VS') {
               matchInExisting.score = pm.score;
             }
@@ -1136,11 +1275,14 @@ async function fetchAllSportsData() {
       const filteredMatches = espnLeague.matches.filter((espnMatch: any) => {
         let isDuplicate = false;
         uniqueLeaguesMap.forEach(existingLeague => {
-          if (existingLeague.matches.some((m: any) => 
+          const matchedExisting = existingLeague.matches.find((m: any) => 
             (m.home.toLowerCase().includes(espnMatch.home.toLowerCase()) || espnMatch.home.toLowerCase().includes(m.home.toLowerCase())) &&
             (m.away.toLowerCase().includes(espnMatch.away.toLowerCase()) || espnMatch.away.toLowerCase().includes(m.away.toLowerCase()))
-          )) {
+          );
+          if (matchedExisting) {
             isDuplicate = true;
+            if (!matchedExisting.homeLogo && espnMatch.homeLogo) matchedExisting.homeLogo = espnMatch.homeLogo;
+            if (!matchedExisting.awayLogo && espnMatch.awayLogo) matchedExisting.awayLogo = espnMatch.awayLogo;
           }
         });
         
@@ -1165,6 +1307,7 @@ async function fetchAllSportsData() {
     });
 
     const finalLeagues = Array.from(uniqueLeaguesMap.values());
+    hydrateLeagueMatchLogos(finalLeagues);
     let totalMatches = 0;
     finalLeagues.forEach(l => totalMatches += l.matches.length);
 
@@ -1188,14 +1331,22 @@ async function fetchAllSportsData() {
   console.log(`Initial fetch: ${apiLeagues.length} leagues.`);
 
   (async () => {
-    const logoLeagues = ['eng.1', 'esp.1', 'ger.1', 'ita.1', 'fra.1', 'tha.1', 'uefa.champions'];
+    const logoLeagues = [
+      'eng.1', 'eng.2', 'eng.3', 'eng.4', 'eng.5',
+      'esp.1', 'esp.2', 'ger.1', 'ger.2', 'ita.1', 'ita.2', 'fra.1', 'fra.2',
+      'ned.1', 'ned.2', 'por.1', 'tur.1', 'sco.1', 'bel.1', 'aut.1', 'gre.1', 'rou.1',
+      'tha.1', 'jpn.1', 'ksa.1', 'idn.1', 'mys.1', 'chn.1', 'aus.1', 'ind.1',
+      'bra.1', 'arg.1', 'mex.1', 'col.1', 'per.1', 'bol.1',
+      'uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'afc.champions',
+      'conmebol.libertadores', 'conmebol.sudamericana', 'caf.champions', 'fifa.friendly'
+    ];
     let seededEspnLogos = 0;
     await Promise.allSettled(
       logoLeagues.map(async (slug) => {
         try {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), 5000);
-          const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/teams?limit=40`, { signal: controller.signal });
+          const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/teams?limit=60`, { signal: controller.signal });
           clearTimeout(timer);
           if (!res.ok) return;
           const data: any = await res.json();
@@ -1216,9 +1367,11 @@ async function fetchAllSportsData() {
         }
       })
     );
+    hydrateLeagueMatchLogos(apiLeagues);
     if (seededEspnLogos > 0) {
       console.log(`[ESPN Hidden API] Cached ${seededEspnLogos} team logo aliases from ESPN /teams.`);
     }
+    discoverMissingLogosInBackground(apiLeagues);
   })();
 
   // Ensure permanent admin exists
@@ -1308,17 +1461,97 @@ async function fetchAllSportsData() {
 
   await fetchGoal7LiveUpdates();
 
+  const VALID_COMMUNITY_ROOMS = new Set(["general", "premier", "thai", "parlay"]);
+
+  const insertCommunityMessage = (payload: {
+    roomId?: string;
+    senderId?: number | null;
+    senderName?: string;
+    senderRole?: string;
+    message: string;
+    matchId?: string | null;
+    matchLabel?: string | null;
+    pickTag?: string | null;
+  }) => {
+    const roomId = VALID_COMMUNITY_ROOMS.has(String(payload.roomId || ""))
+      ? String(payload.roomId)
+      : "general";
+    const senderName = String(payload.senderName || "คอบอลยุค 90s")
+      .trim()
+      .slice(0, 40) || "คอบอลยุค 90s";
+    const senderRole = String(payload.senderRole || "member")
+      .trim()
+      .slice(0, 24) || "member";
+    const message = String(payload.message || "").trim().slice(0, 500);
+    const matchId = payload.matchId ? String(payload.matchId).trim().slice(0, 80) : null;
+    const matchLabel = payload.matchLabel ? String(payload.matchLabel).trim().slice(0, 140) : null;
+    const pickTag = payload.pickTag ? String(payload.pickTag).trim().slice(0, 60) : null;
+    const senderId = typeof payload.senderId === "number" && Number.isFinite(payload.senderId)
+      ? payload.senderId
+      : null;
+
+    const info = db
+      .prepare(
+        `INSERT INTO community_messages (room_id, sender_id, sender_name, sender_role, message, match_id, match_label, pick_tag)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(roomId, senderId, senderName, senderRole, message, matchId, matchLabel, pickTag);
+
+    return db
+      .prepare("SELECT * FROM community_messages WHERE id = ?")
+      .get(info.lastInsertRowid) as any;
+  };
+
   wss.on("connection", (ws) => {
     console.log("Client connected");
-    
+
     // Send initial state
     ws.send(JSON.stringify({ type: "INIT", data: liveMatches }));
     if (apiLeagues.length > 0) {
       ws.send(JSON.stringify({ type: "API_LEAGUES", data: apiLeagues }));
     }
+    broadcast({ type: "chat:presence", data: { onlineCount: wss.clients.size } });
+
+    ws.on("message", (rawData) => {
+      try {
+        const payload = JSON.parse(rawData.toString());
+        if (!payload || typeof payload !== "object") return;
+
+        if (payload.type === "chat:send") {
+          const text = String(payload.message || "").trim();
+          if (!text) return;
+          const saved = insertCommunityMessage({
+            roomId: payload.roomId,
+            senderId: typeof payload.senderId === "number" ? payload.senderId : null,
+            senderName: payload.senderName,
+            senderRole: payload.senderRole,
+            message: text,
+            matchId: payload.matchId,
+            matchLabel: payload.matchLabel,
+            pickTag: payload.pickTag,
+          });
+          broadcast({ type: "chat:message", data: saved });
+        } else if (payload.type === "chat:like") {
+          const msgId = Number(payload.messageId);
+          if (!Number.isInteger(msgId) || msgId <= 0) return;
+          const existing = db.prepare("SELECT id FROM community_messages WHERE id = ?").get(msgId);
+          if (!existing) return;
+          db.prepare("UPDATE community_messages SET likes = likes + 1 WHERE id = ?").run(msgId);
+          const updated = db
+            .prepare("SELECT id, room_id, likes FROM community_messages WHERE id = ?")
+            .get(msgId) as any;
+          if (updated) {
+            broadcast({ type: "chat:like", data: updated });
+          }
+        }
+      } catch (err) {
+        console.error("WS chat message error:", err);
+      }
+    });
 
     ws.on("close", () => {
       console.log("Client disconnected");
+      broadcast({ type: "chat:presence", data: { onlineCount: wss.clients.size } });
     });
   });
 
@@ -2794,76 +3027,97 @@ async function fetchAllSportsData() {
     }
 
     const cleanName = name.trim();
-    const strippedName = cleanName
-      .replace(/\((w|women|f|res|reserves|u21|u23|u19|n)\)/gi, ' ')
-      .replace(/\b(fc|cf|sc|ac|afc|fk|sk|nk|sv|vfl|vfb|tsg|rcd|ca|ud|sd|cd|rc|as|ss|ssc|acf|us|u23|u21|u19|women|reserves)\b/gi, ' ')
-      .replace(/\s+/g, ' ')
-      .trim() || cleanName;
+    const normalizedEn = resolveNormalizedTeamName(cleanName);
+    const strippedClean = stripClubAffixes(cleanName) || cleanName;
+    const strippedName = stripClubAffixes(normalizedEn) || normalizedEn || strippedClean;
 
     if (teamLogoCache.has(cleanName)) {
       return res.json({ logo: teamLogoCache.get(cleanName), source: 'memory_cache' });
+    }
+    if (normalizedEn && teamLogoCache.has(normalizedEn)) {
+      return res.json({ logo: teamLogoCache.get(normalizedEn), source: 'memory_cache_norm' });
     }
 
     try {
       // 0. Primary Database check (team_logos table populated from Leo4815162342/football-logos, ESPN & LivePortal)
       try {
-        const dbLogo = (
-          db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) = LOWER(?) LIMIT 1").get(cleanName) ||
-          db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) = LOWER(?) LIMIT 1").get(strippedName)
-        ) as any;
-        if (dbLogo && dbLogo.logo_url) {
-          teamLogoCache.set(cleanName, dbLogo.logo_url);
-          return res.json({ logo: dbLogo.logo_url, source: 'database' });
+        const searchNames = Array.from(new Set([cleanName, normalizedEn, strippedName, strippedClean].filter((n) => n && n.length >= 2)));
+        for (const candidate of searchNames) {
+          const dbLogo = db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) = LOWER(?) LIMIT 1").get(candidate) as any;
+          if (dbLogo && dbLogo.logo_url) {
+            teamLogoCache.set(cleanName, dbLogo.logo_url);
+            return res.json({ logo: dbLogo.logo_url, source: 'database' });
+          }
         }
 
-        // Case-insensitive substring search in database (exact & stripped)
-        const likeLogo = (
-          db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) LIKE LOWER(?) LIMIT 1").get(`%${cleanName}%`) ||
-          (strippedName.length >= 3 ? db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) LIKE LOWER(?) LIMIT 1").get(`%${strippedName}%`) : null)
-        ) as any;
-        if (likeLogo && likeLogo.logo_url) {
-          teamLogoCache.set(cleanName, likeLogo.logo_url);
-          return res.json({ logo: likeLogo.logo_url, source: 'database_fuzzy' });
+        // Case-insensitive substring search in database
+        for (const candidate of searchNames) {
+          if (candidate.length < 3) continue;
+          const likeLogo = db.prepare("SELECT logo_url FROM team_logos WHERE LOWER(team_name) LIKE LOWER(?) LIMIT 1").get(`%${candidate}%`) as any;
+          if (likeLogo && likeLogo.logo_url) {
+            teamLogoCache.set(cleanName, likeLogo.logo_url);
+            return res.json({ logo: likeLogo.logo_url, source: 'database_fuzzy' });
+          }
         }
       } catch (dbErr) {
         console.warn("DB logo lookup error:", dbErr);
       }
 
+      // 0b. Local static club & CDN candidate resolver
+      const staticCandidates = getLogoCandidateUrls(cleanName);
+      if (staticCandidates.length > 0) {
+        teamLogoCache.set(cleanName, staticCandidates[0]);
+        return res.json({ logo: staticCandidates[0], source: 'static_map' });
+      }
+
       // 1. Secondary Fallback: ESPN Hidden API Global Soccer Team Search
-      try {
-        const espnSearch = await fetch(`https://site.web.api.espn.com/apis/common/v3/search?query=${encodeURIComponent(strippedName)}&limit=3&type=team&sport=soccer`);
-        if (espnSearch.ok) {
-          const espnJson: any = await espnSearch.json();
-          const firstTeam = espnJson?.items?.[0];
-          const espnLogo = firstTeam?.images?.[0]?.url || firstTeam?.logo;
-          if (espnLogo && espnLogo.startsWith('http')) {
-            cacheDiscoveredTeamLogo(cleanName, espnLogo);
-            return res.json({ logo: espnLogo, source: 'espn_search' });
+      const searchQueries = Array.from(new Set([strippedName, normalizedEn, strippedClean].filter((q) => q && q.length >= 2)));
+      for (const q of searchQueries) {
+        try {
+          const espnSearch = await fetch(`https://site.web.api.espn.com/apis/common/v3/search?query=${encodeURIComponent(q)}&limit=3&type=team&sport=soccer`);
+          if (espnSearch.ok) {
+            const espnJson: any = await espnSearch.json();
+            const firstTeam = espnJson?.items?.[0];
+            const espnLogo =
+              firstTeam?.logos?.[0]?.href ||
+              firstTeam?.images?.[0]?.url ||
+              firstTeam?.logo ||
+              (firstTeam?.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${firstTeam.id}.png` : null);
+            if (espnLogo && espnLogo.startsWith('http')) {
+              cacheDiscoveredTeamLogo(cleanName, espnLogo);
+              return res.json({ logo: espnLogo, source: 'espn_search' });
+            }
           }
+        } catch {
+          // Ignore ESPN search transient errors
         }
-      } catch {
-        // Ignore ESPN search transient errors
       }
 
       // 2. RapidAPI (Soccer API)
-      const team = await sportService.searchTeam(strippedName);
-      if (team && team.id) {
-        const logo = await sportService.getTeamLogo(team.id);
-        if (logo) {
-          cacheDiscoveredTeamLogo(cleanName, logo);
-          return res.json({ logo, source: 'rapidapi' });
+      try {
+        const team = await sportService.searchTeam(strippedName);
+        if (team && team.id) {
+          const logo = await sportService.getTeamLogo(team.id);
+          if (logo) {
+            cacheDiscoveredTeamLogo(cleanName, logo);
+            return res.json({ logo, source: 'rapidapi' });
+          }
         }
+      } catch {
+        // Ignore RapidAPI errors when unconfigured
       }
 
       // 3. TheSportsDB API (Free, no auth)
-      const tsdbRes = await fetch(`https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encodeURIComponent(strippedName)}`);
-      if (tsdbRes.ok) {
-        const tsdbData = await tsdbRes.json();
-        if (tsdbData && tsdbData.teams && tsdbData.teams.length > 0) {
-          const logo = tsdbData.teams[0].strBadge;
-          if (logo) {
-            cacheDiscoveredTeamLogo(cleanName, logo);
-            return res.json({ logo, source: 'thesportsdb' });
+      for (const q of searchQueries) {
+        const tsdbRes = await fetch(`https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encodeURIComponent(q)}`);
+        if (tsdbRes.ok) {
+          const tsdbData = await tsdbRes.json();
+          if (tsdbData && tsdbData.teams && tsdbData.teams.length > 0) {
+            const logo = tsdbData.teams[0].strBadge;
+            if (logo) {
+              cacheDiscoveredTeamLogo(cleanName, logo);
+              return res.json({ logo, source: 'thesportsdb' });
+            }
           }
         }
       }
@@ -4512,6 +4766,398 @@ async function fetchAllSportsData() {
       newCredit,
     });
   });
+
+  // --- Community Match Analysis Chat API ---
+  app.get("/api/community/messages", (req, res) => {
+    const rawRoom = String(req.query.room || "general");
+    const roomId = VALID_COMMUNITY_ROOMS.has(rawRoom) ? rawRoom : "general";
+    const limit = Math.min(Math.max(Number(req.query.limit) || 80, 10), 150);
+
+    try {
+      const rows = db
+        .prepare(
+          `SELECT * FROM (
+             SELECT * FROM community_messages
+             WHERE room_id = ?
+             ORDER BY id DESC
+             LIMIT ?
+           ) sub ORDER BY id ASC`
+        )
+        .all(roomId, limit);
+
+      res.json({
+        roomId,
+        messages: rows,
+        onlineCount: wss.clients.size,
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || "Failed to load community messages" });
+    }
+  });
+
+  app.post("/api/community/messages", (req, res) => {
+    const { roomId, senderId, senderName, senderRole, message, matchId, matchLabel, pickTag } = req.body || {};
+    const text = String(message || "").trim();
+    if (!text) {
+      return res.status(400).json({ error: "กรุณาพิมพ์ข้อความก่อนส่ง" });
+    }
+    if (text.length > 500) {
+      return res.status(400).json({ error: "ข้อความยาวเกิน 500 ตัวอักษร" });
+    }
+
+    try {
+      const saved = insertCommunityMessage({
+        roomId,
+        senderId: typeof senderId === "number" ? senderId : null,
+        senderName,
+        senderRole,
+        message: text,
+        matchId,
+        matchLabel,
+        pickTag,
+      });
+      broadcast({ type: "chat:message", data: saved });
+      res.status(201).json({ message: saved });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || "Failed to save message" });
+    }
+  });
+
+  app.post("/api/community/messages/:id/like", (req, res) => {
+    const msgId = Number(req.params.id);
+    if (!Number.isInteger(msgId) || msgId <= 0) {
+      return res.status(400).json({ error: "Invalid message id" });
+    }
+    try {
+      const info = db.prepare("UPDATE community_messages SET likes = likes + 1 WHERE id = ?").run(msgId);
+      if (info.changes === 0) {
+        return res.status(404).json({ error: "Message not found" });
+      }
+      const updated = db
+        .prepare("SELECT id, room_id, likes FROM community_messages WHERE id = ?")
+        .get(msgId) as any;
+      broadcast({ type: "chat:like", data: updated });
+      res.json(updated);
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || "Failed to like message" });
+    }
+  });
+
+  // --- Server-Side Gemini 90s Football Pundit AI ("เฮียเก๋า ยุค 90s") ---
+  const getGeminiClient = () => {
+    const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+    if (!apiKey) return null;
+    return new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+    });
+  };
+
+  const getAllLiveBoardMatches = () => {
+    const allMatches: Array<{ leagueName: string; match: any }> = [];
+    for (const league of apiLeagues || []) {
+      for (const m of league?.matches || []) {
+        allMatches.push({ leagueName: league.name || m.leagueName || "Football", match: m });
+      }
+    }
+    return allMatches;
+  };
+
+  const buildLiveBoardContext = (selectedMatchId?: string) => {
+    const all = getAllLiveBoardMatches();
+    if (all.length === 0) {
+      return { text: "ยังไม่มีรายการแข่งขันในบอร์ดขณะนี้", matches: [] as any[] };
+    }
+
+    const sorted = [...all].sort((a, b) => {
+      if (selectedMatchId && String(a.match.id) === selectedMatchId) return -1;
+      if (selectedMatchId && String(b.match.id) === selectedMatchId) return 1;
+      const aLive = a.match.isLive ? 1 : 0;
+      const bLive = b.match.isLive ? 1 : 0;
+      if (aLive !== bLive) return bLive - aLive;
+      return 0;
+    });
+
+    const picked = sorted.slice(0, 20);
+    const lines = picked.map(({ leagueName, match }) => {
+      const status = match.isLive
+        ? `LIVE ${match.minute || "0"}' Score ${match.score || "0-0"}`
+        : match.isFinished
+        ? `FT ${match.score || "0-0"}`
+        : `Kickoff ${match.time || "TBD"}`;
+      return `- matchId="${match.id}" | ${leagueName} | ${match.home} vs ${match.away} (${status}) | HDP: ${match.hdp || "0.5"} (ต่อ/เจ้าบ้าน ${match.homeOdds}, รอง/เยือน ${match.awayOdds}) | O/U: ${match.ou || "2.5"} (สูง ${match.overOdds}, ต่ำ ${match.underOdds}) | Corners O/U: ${match.cornersOu || "9.5"} (สูง ${match.cornersOverOdds || 1.92}, ต่ำ ${match.cornersUnderOdds || 1.88})`;
+    });
+
+    return {
+      text: lines.join("\n"),
+      matches: picked.map((p) => ({ ...p.match, leagueName: p.leagueName })),
+    };
+  };
+
+  const formatGeminiErrorMessage = (error: any, fallback: string) => {
+    const raw = String(error?.message || "");
+    if (raw.includes("UNAVAILABLE") || raw.includes("high demand") || Number(error?.status) === 503) {
+      return "ขณะนี้ AI กำลังมีผู้ใช้งานหนาแน่นชั่วคราว กรุณากดลองใหม่อีกครั้งในอีกสักครู่";
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed?.error?.message) return String(parsed.error.message);
+    } catch {
+      // not JSON
+    }
+    return raw || fallback;
+  };
+
+  app.post("/api/ai/pundit-chat", async (req, res) => {
+    const userMessage = String(req.body?.message || "").trim();
+    const matchId = req.body?.matchId ? String(req.body.matchId).trim() : undefined;
+    const lang = req.body?.lang === "en" ? "en" : "th";
+    const history = Array.isArray(req.body?.history) ? req.body.history.slice(-10) : [];
+
+    if (!userMessage) {
+      return res.status(400).json({ error: "กรุณาพิมพ์คำถามถึงเฮียเก๋า เซียนบอลยุค 90s" });
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error: "ยังไม่ได้ตั้งค่า GEMINI_API_KEY บนเซิร์ฟเวอร์ จึงยังไม่สามารถเรียกใช้งาน AI เซียนบอลยุค 90s ได้",
+      });
+    }
+
+    const board = buildLiveBoardContext(matchId);
+
+    const systemInstruction =
+      lang === "th"
+        ? `คุณคือ "เฮียเก๋า ยุค 90s" (Hia Kao 90s Pundit) เซียนบอลรุ่นเก๋าอารมณ์ดี สนุกสนาน เป็นกันเอง ที่เติบโตมากับบอลยุค 90s (พรีเมียร์ลีกยุค แมนยูฯ เบ็คแฮม คันโตนา, กัลโช่ยุค R9 โรนัลโด้ บาจโจ้, โพยกระดาษปากกาแดง)
+หน้าที่ของคุณ:
+1. พูดคุยวิเคราะห์บอล ตอบคำถามราคาบอลเอเชียนแฮนดิแคป (HDP เช่น ปป. 0-0.5, ครึ่งลูก 0.5, ครึ่งควบลูก 0.5-1, หนึ่งลูก 1.0, ค่าน้ำดำ/น้ำแดง), สกอร์สูง-ต่ำ (O/U), และลูกเตะมุม ให้เข้าใจง่าย สนุก มีมุกยุค 90s เบาๆ
+2. เวลาแนะนำคู่บอลหรือทีเด็ดประจำวัน ให้ยึดเฉพาะคู่และราคาจริงจากข้อมูล [LIVE_MATCHES_BOARD] ด้านล่างเท่านั้น ห้ามแต่งชื่อทีม สกอร์ หรือราคาขึ้นมาเอง หากคู่ที่ผู้ใช้ถามไม่อยู่ในบอร์ด ให้บอกตรงๆ แล้วแนะนำคู่ที่น่าสนใจในบอร์ดแทน
+3. ตอบกระชับ อ่านง่าย แบ่งหัวข้อหรือใส่ bullet สั้นๆ ใช้ภาษาไทยเป็นธรรมชาติ ไม่แข็งทื่อ พร้อมเตือนเรื่องบริหารหน้าตักอย่างมีสติ
+
+[LIVE_MATCHES_BOARD]
+${board.text}`
+        : `You are "Hia Kao 90s", a fun, charismatic 90s football pundit who grew up on classic 90s Premier League & Serie A and paper betslips with red pens.
+Rules:
+1. Give entertaining, clear football odds analysis (Asian Handicap, Over/Under, Corners) in English with warm 90s nostalgia.
+2. Only reference real matches, scores, and odds from [LIVE_MATCHES_BOARD] below. Never invent matches or prices. If a requested team is not on today's board, say so honestly and highlight real fixtures available.
+3. Keep answers concise, structured, and encourage responsible bankroll management.
+
+[LIVE_MATCHES_BOARD]
+${board.text}`;
+
+    try {
+      const contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
+      for (const turn of history) {
+        if (
+          turn &&
+          (turn.role === "user" || turn.role === "model") &&
+          typeof turn.text === "string" &&
+          turn.text.trim()
+        ) {
+          contents.push({
+            role: turn.role,
+            parts: [{ text: turn.text.trim().slice(0, 1000) }],
+          });
+        }
+      }
+      contents.push({
+        role: "user",
+        parts: [{ text: userMessage.slice(0, 1200) }],
+      });
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents,
+        config: {
+          systemInstruction,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+          },
+        },
+      });
+
+      const replyText = (response.text || "").trim();
+      if (!replyText) {
+        return res.status(502).json({ error: "AI ส่งคำตอบว่างกลับมา กรุณาลองถามใหม่อีกครั้ง" });
+      }
+
+      res.json({
+        reply: replyText,
+        model: "gemini-4-hydrogen",
+        matchCount: board.matches.length,
+      });
+    } catch (error: any) {
+      const status = Number(error?.status) || 500;
+      const errMsg = formatGeminiErrorMessage(error, "ไม่สามารถติดต่อ AI เซียนบอลได้ในขณะนี้");
+      console.error("Gemini pundit-chat error:", status, errMsg);
+      res.status(status >= 400 && status < 600 ? status : 500).json({ error: errMsg });
+    }
+  });
+
+  let dailyTipsCache: { generatedAt: number; lang: string; data: any } | null = null;
+
+  const handleDailyTips = async (req: express.Request, res: express.Response) => {
+    const refresh = req.query.refresh === "1" || req.body?.refresh === true;
+    const lang = (req.query.lang || req.body?.lang) === "en" ? "en" : "th";
+
+    if (
+      !refresh &&
+      dailyTipsCache &&
+      dailyTipsCache.lang === lang &&
+      Date.now() - dailyTipsCache.generatedAt < 25 * 60 * 1000
+    ) {
+      return res.json({ ...dailyTipsCache.data, cached: true });
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error: "ยังไม่ได้ตั้งค่า GEMINI_API_KEY บนเซิร์ฟเวอร์ จึงยังไม่สามารถสร้างทีเด็ด AI ประจำวันได้",
+      });
+    }
+
+    const board = buildLiveBoardContext();
+    if (board.matches.length === 0) {
+      return res.status(503).json({
+        error: "กำลังซิงก์โปรแกรมบอลจากบอร์ด กรุณารอสักครู่แล้วกดรีเฟรชทีเด็ด",
+      });
+    }
+
+    const promptText =
+      lang === "th"
+        ? `คุณคือ "เฮียเก๋า ยุค 90s" เซียนบอลชื่อดังอารมณ์ดี เลือกทีเด็ดประจำวันจำนวน ${Math.min(4, board.matches.length)} คู่จากรายการแข่งขันจริงด้านล่างเท่านั้น (ห้ามแก้ไข matchId ให้ผิดเพี้ยน)
+อธิบายสไตล์ยุค 90s แบบสนุกๆ กระชับ เป็นกันเอง พร้อมแนะนำแนวทางจัดสเต็ป 1 ประโยค
+
+[LIVE_MATCHES_BOARD]
+${board.text}`
+        : `You are "Hia Kao 90s", an entertaining 90s football pundit. Select ${Math.min(4, board.matches.length)} daily top picks strictly from [LIVE_MATCHES_BOARD] below using exact matchId values, and give a lively 90s-themed verdict for each.
+
+[LIVE_MATCHES_BOARD]
+${board.text}`;
+
+    try {
+      const requestTips = () =>
+        ai.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: promptText,
+          config: {
+            responseMimeType: "application/json",
+            thinkingConfig: {
+              thinkingLevel: ThinkingLevel.LOW,
+            },
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                headline: { type: Type.STRING, description: "Catchy 90s football newspaper style daily headline" },
+                punditIntro: { type: Type.STRING, description: "Friendly 1-2 sentence 90s pundit intro" },
+                parlayNote: { type: Type.STRING, description: "Short fun advice on combining picks as a parlay" },
+                picks: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      matchId: { type: Type.STRING, description: "Exact matchId from LIVE_MATCHES_BOARD" },
+                      pickType: {
+                        type: Type.STRING,
+                        description: "One of: home, away, over, under, corner_over, corner_under",
+                      },
+                      confidence: { type: Type.INTEGER, description: "Confidence rating from 3 to 5" },
+                      verdict90s: { type: Type.STRING, description: "Entertaining 1-2 sentence 90s style reasoning" },
+                    },
+                    required: ["matchId", "pickType", "confidence", "verdict90s"],
+                  },
+                },
+              },
+              required: ["headline", "punditIntro", "parlayNote", "picks"],
+            },
+          },
+        });
+
+      let response;
+      try {
+        response = await requestTips();
+      } catch (firstErr: any) {
+        const s = Number(firstErr?.status);
+        if (s === 503 || s === 429) {
+          await new Promise((r) => setTimeout(r, 700));
+          response = await requestTips();
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const parsed = JSON.parse(response.text || "{}");
+      const matchMap = new Map(board.matches.map((m: any) => [String(m.id), m]));
+      const allowedPickTypes = new Set(["home", "away", "over", "under", "corner_over", "corner_under"]);
+
+      const enrichedPicks = (Array.isArray(parsed.picks) ? parsed.picks : [])
+        .map((p: any) => {
+          const matched = matchMap.get(String(p.matchId));
+          if (!matched) return null;
+          const pickType = allowedPickTypes.has(p.pickType) ? p.pickType : "home";
+          let selectionLabel = matched.home;
+          let marketLabel = `HDP ${matched.hdp || "0.5"}`;
+          let odds = Number(matched.homeOdds || 1.9);
+
+          if (pickType === "away") {
+            selectionLabel = matched.away;
+            marketLabel = `HDP ${matched.hdp || "0.5"}`;
+            odds = Number(matched.awayOdds || 1.9);
+          } else if (pickType === "over") {
+            selectionLabel = lang === "th" ? `สูง ${matched.ou || "2.5"}` : `Over ${matched.ou || "2.5"}`;
+            marketLabel = `O/U ${matched.ou || "2.5"}`;
+            odds = Number(matched.overOdds || 1.9);
+          } else if (pickType === "under") {
+            selectionLabel = lang === "th" ? `ต่ำ ${matched.ou || "2.5"}` : `Under ${matched.ou || "2.5"}`;
+            marketLabel = `O/U ${matched.ou || "2.5"}`;
+            odds = Number(matched.underOdds || 1.9);
+          } else if (pickType === "corner_over") {
+            const cOu = matched.cornersOu || "9.5";
+            selectionLabel = lang === "th" ? `เตะมุม สูง ${cOu}` : `Corners Over ${cOu}`;
+            marketLabel = `Corners O/U ${cOu}`;
+            odds = Number(matched.cornersOverOdds || 1.92);
+          } else if (pickType === "corner_under") {
+            const cOu = matched.cornersOu || "9.5";
+            selectionLabel = lang === "th" ? `เตะมุม ต่ำ ${cOu}` : `Corners Under ${cOu}`;
+            marketLabel = `Corners O/U ${cOu}`;
+            odds = Number(matched.cornersUnderOdds || 1.88);
+          }
+
+          return {
+            matchId: String(matched.id),
+            pickType,
+            confidence: Math.min(5, Math.max(1, Number(p.confidence) || 4)),
+            verdict90s: String(p.verdict90s || ""),
+            selectionLabel,
+            marketLabel,
+            odds,
+            match: matched,
+          };
+        })
+        .filter(Boolean);
+
+      const payload = {
+        headline: String(parsed.headline || "ทีเด็ดปากกาแดง เฮียเก๋า ยุค 90s"),
+        punditIntro: String(parsed.punditIntro || ""),
+        parlayNote: String(parsed.parlayNote || ""),
+        picks: enrichedPicks,
+        generatedAt: new Date().toISOString(),
+        model: "gemini-4-hydrogen",
+      };
+
+      dailyTipsCache = { generatedAt: Date.now(), lang, data: payload };
+      res.json({ ...payload, cached: false });
+    } catch (error: any) {
+      const status = Number(error?.status) || 500;
+      const errMsg = formatGeminiErrorMessage(error, "ไม่สามารถสร้างทีเด็ดประจำวันได้");
+      console.error("Gemini daily-tips error:", status, errMsg);
+      res.status(status >= 400 && status < 600 ? status : 500).json({ error: errMsg });
+    }
+  };
+
+  app.get("/api/ai/daily-tips", handleDailyTips);
+  app.post("/api/ai/daily-tips", handleDailyTips);
 
   app.get("/api/initial-state", (req, res) => {
     res.json({
